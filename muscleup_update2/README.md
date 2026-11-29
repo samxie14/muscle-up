@@ -177,3 +177,43 @@ wind to 4–11 rad.
 
 It's still kinematics only: no forces, torques, dynamics, or collision
 checks.
+
+## 6. Where each method comes from
+
+Everything in update 2 is built from HW5–HW7 and the course `utils`
+package. The first table lists what comes straight from a homework. The
+second lists the few pieces that go past the homeworks, and why each one
+follows from them.
+
+### 6.1 Taken directly from the homeworks
+
+| What update 2 does | Where it's from |
+|---|---|
+| `KinematicChain.fkin()` gives each palm's p, R, Jv, Jw from the URDF | HW5 P5–P6 (our own `KinematicChain.py`, unchanged) |
+| `ep`, `eR`, `Rotn`, `Roty`, `crossmat`, `Pose_from_Rp`, `Twist_from_vw` | `utils/TransformHelpers.py` (HW5 onward) |
+| Cubic splines with chosen end velocities (`spline`) | `utils/TrajectoryUtils.py`. HW5 P1(b) sets a nonzero velocity at a via point so the motion doesn't stop there |
+| Trajectory must be C¹ (continuous velocity), and it loops | HW6 P4 (touch-and-go), HW5 P1 (cycle A→B→C→A) |
+| IK step `qdot = J# (vd + lam e)`, `lam = 20` | HW5 P3 (translation), HW5 P4 (orientation), HW6 P3 (full pose) |
+| Integrating `q += dt qdot` every 10 ms cycle | HW5 P3 |
+| Stacking position and orientation rows (`np.vstack`, `np.concatenate`) | HW6 P3 |
+| Weighted pseudo-inverse `W (JW)^+` (waist weight 0.15) | HW6 P1 (scaling by max joint speed; a joint with weight 0 is "locked") |
+| Damped inverse `J^T (J J^T + gamma^2 I)^-1`, choosing γ | HW6 P2(c)–(d), HW7 P3(b) |
+| Pseudo-inverse for a redundant robot (35 DOF, 16 task rows) | HW7 P2(a) |
+| Adding task rows by hand to one Jacobian (update 1's equal-weight stack, kept as `priority:=false`) | HW7 P2(b) (the extra row x7 = ½q1 + q3) |
+| Secondary task in the null space `(I - J#J) qsec` | HW7 P2(c)–(d), HW7 P3(c) |
+| Posture pull `lams (qnom - q)`: speed proportional to distance | HW7 P2(c) (center of joint range), HW7 P3(c) (elbow to −90°) |
+| Out-of-reach tests: pseudo-inverse vs damped, too little vs too much damping | HW7 P3(a)–(b) (reaching outside the workspace) |
+| Singular values / straight-arm singularity in `check2.py` | HW6 P2(a) (SVD), HW7 P1 (condition number) |
+| ROS node: timer at `dt`, `/joint_states`, `/pose`, `/twist`, TF, parameters, launch files | HW5–HW7 skeletons. HW6 adds launch files, HW7 P2 suggests a `mode` parameter |
+
+### 6.2 Beyond the homeworks (each one extends a homework idea)
+
+| What | What's new | Why it follows from the homeworks |
+|---|---|---|
+| **Strict task priority** `J1# xr1 + N1 (J2 N1)# (xr2 - J2 J1# xr1)` | In HW7 the secondary task was a joint velocity `qsec` projected into the null space. Here the second level is a *task* with its own Jacobian J2, solved inside the null space N1 of the grip. | It is HW7's null-space idea applied twice: the pelvis can only use the motions N1 that leave the grip alone, and it asks only for what level 1 didn't already do. The extra `N1 @` in front is there because a *damped* J1# makes N1 only approximately a null space (HW6 P2), and without it the grip leaks 6–10 mm (Section 5.3). |
+| **Floating pelvis** (6 extra unactuated DOFs) | Every homework robot was bolted to the ground. | The pelvis columns `[I, -[(p - p_pelvis)×]; 0, I]` are the rigid-body velocity `v + ω × r`, the same rule the Jacobian is built from in HW5 P6 (`Jv_i = e_i × (p_tip − p_i)`). The pelvis orientation is integrated with `Rotn(ω/|ω|, |ω| dt)`, the axis-angle form from HW5 P4. |
+| **Grip-point shift and 2-row grip axis** (`Jv - [r×] Jw`, `PERP`) | Moving the task point off the palm frame, and keeping only 2 of the 3 rotation rows so the hand can roll about the bar. | The shift is the same `v + ω × r` rule. Keeping a subset of rows extends HW5 P2–P3 (translation only, rotation rows dropped) and HW7 P2(b) (writing custom task rows). The axis error `a × ŷ` is the single-axis version of `eR`. |
+| **Pelvis error cap** (0.10 m) and **joint-limit push** (within 0.15 rad) | Neither appears in the homeworks. | The cap is a guard against HW7 P3's out-of-workspace case: it limits how much feedback `lam e` can ask for. The limit push is HW7 P2(c)'s "stay in the joint range" secondary task, made one-sided so it only acts near a limit. |
+| **Catmull–Rom via-point velocity** `(P[k+1] − P[k−1]) / (T[k+1] − T[k−1])` | HW5 P1(b) uses one 4 s spline to pick the velocity at B. Here it is the average velocity of the two neighboring segments. | Either choice keeps the velocity continuous (C¹, as HW6 P4 requires), because both splines meeting at a knot use the same velocity there. Averaging is just a simple rule for many waypoints. |
+| **Newton–Raphson start** (`lam = 1/dt`, 200 steps) | Not in HW5–HW7. | With `lam = 1/dt`, one IK step `dt · J# (lam e)` becomes `J# e`, the Newton–Raphson update. It reuses the HW5 P3 step with a different gain. (If it was covered in HW4 or lecture, cite that here.) |
+| **Bar marker** (`/visualization_marker_array`) | Display only, not part of the IK. | Same code as update 1's `typewriter.py`. |
