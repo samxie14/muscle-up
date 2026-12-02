@@ -63,7 +63,7 @@ def run(motion='muscleup', target=0.0, priority=True, gamma=None, quiet=False):
         elbows = (g1.q[J['left_elbow_joint']], g1.q[J['right_elbow_joint']])
         # Smallest singular value of each arm's position Jacobian w.r.t.
         # the shoulder + elbow joints: -> 0 when that arm is straight.
-        sig = [np.linalg.svd(g1.hand(s)[2][0:3, [6 + J[n] for n in ARM[s][0:4]]],
+        sig = [np.linalg.svd(g1.hand(s)[2][0:3, [U[n] for n in ARM[s][0:4]]],
                              compute_uv=False)[-1] for s in SIDES]
         w['hand']   = max(w['hand'],   hand)
         w['pelvis'] = max(w['pelvis'], pelvis)

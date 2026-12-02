@@ -66,9 +66,17 @@ python3 report/check2.py low  -1.0 --gamma 0  # no damping
 
 ## 3. Method
 
-**DOFs: 35** = 6 floating pelvis (v, ω) + 29 joints (12 legs, 3 waist,
-14 arms). The 14 Dex3 finger joints are fixed and not part of the IK. Each
-hand's chain is pelvis → 3 waist → 7 arm joints → palm.
+**The IK solves for 23 DOFs** = 6 floating pelvis (v, ω) + 17 upper-body
+joints (3 waist, 14 arms). Each hand's chain is pelvis → 3 waist → 7 arm
+joints → palm.
+
+- **The 12 leg joints are not in the solve.** No task uses them (their
+  Jacobian columns would be all zero), so they just follow the posture
+  directly: `qdot_legs = lams (qnom − q) + joint-limit push`. An earlier
+  version solved for all 35 (legs included). It gave the same motion: the
+  two versions agree to within 1e-12 rad over 300 steps, in both priority
+  and equal-weight modes.
+- **The 14 Dex3 finger joints are fixed** and not part of the IK.
 
 **Tasks, in priority order:**
 
@@ -76,7 +84,7 @@ hand's chain is pelvis → 3 waist → 7 arm joints → palm.
 |---|---|---|
 | 1 | Each hand: grip point on the bar (3) + grip axis along the bar (2) | 10 |
 | 2 | Pelvis position (3) + orientation (3) | 6 |
-| 3 | Posture (legs, waist, wrists) + joint-limit push | null space, 35 − 16 = 19 |
+| 3 | Posture (waist, wrists) + joint-limit push | null space, 23 − 16 = 7 |
 
 Each hand gets 5 constraints. The 6th, rotation about the bar, is left
 free: `PERP = [x̂; ẑ]` keeps only the ω_x, ω_z rows of the hand's angular
@@ -87,8 +95,9 @@ Jacobian, and the matching two components of the alignment error
 ```
 xr1  = lam e1                                   grip: the bar is still
 xr2  = [vd; wd] + lam cap(e2)                   pelvis: feedforward + feedback
-qdot = J1# xr1 + N1 (J2 N1)# (xr2 - J2 J1# xr1) + (I - J12# J12) qsec
-N1   = I - J1# J1
+x    = J1# xr1 + N1 (J2 N1)# (xr2 - J2 J1# xr1) + (I - J12# J12) xsec
+N1   = I - J1# J1                               x = [v; w; qdot_upper]  (23)
+qdot_legs = lams (qnom - q) + push              outside the solve
 J#   = W (JW)^T [(JW)(JW)^T + gamma^2 I]^-1     weighted, damped
 ```
 - `lam = 20`. The waist has weight `W = 0.15`, so the arms do the work.
@@ -198,7 +207,7 @@ follows from them.
 | Stacking position and orientation rows (`np.vstack`, `np.concatenate`) | HW6 P3 |
 | Weighted pseudo-inverse `W (JW)^+` (waist weight 0.15) | HW6 P1 (scaling by max joint speed; a joint with weight 0 is "locked") |
 | Damped inverse `J^T (J J^T + gamma^2 I)^-1`, choosing γ | HW6 P2(c)–(d), HW7 P3(b) |
-| Pseudo-inverse for a redundant robot (35 DOF, 16 task rows) | HW7 P2(a) |
+| Pseudo-inverse for a redundant robot (23 DOF, 16 task rows) | HW7 P2(a) |
 | Adding task rows by hand to one Jacobian (update 1's equal-weight stack, kept as `priority:=false`) | HW7 P2(b) (the extra row x7 = ½q1 + q3) |
 | Secondary task in the null space `(I - J#J) qsec` | HW7 P2(c)–(d), HW7 P3(c) |
 | Posture pull `lams (qnom - q)`: speed proportional to distance | HW7 P2(c) (center of joint range), HW7 P3(c) (elbow to −90°) |

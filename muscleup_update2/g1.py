@@ -5,16 +5,20 @@
    chains), so report/check2.py can run it offline.
 
    DOFs.  The pelvis floats, so its velocity (v, w) is 6 extra
-   (unactuated) DOFs in front of the 29 joints:
+   (unactuated) DOFs.  The IK solves for those plus the 17 upper-body
+   joints (3 waist, 14 arms):
 
-      qdot = [v_pelvis (3), w_pelvis (3), qdot_joints (29)]      35
+      x = [v_pelvis (3), w_pelvis (3), qdot_upper (17)]          23
+
+   The 12 leg joints are in no task (no column in any Jacobian), so
+   they are left out of the solve and just follow the posture.
 
    Tasks, in strict priority order (new in update 2):
       1. grip    each hand: grip point on the bar (3)        10 rows
                             grip axis along the bar (2)
       2. pelvis  position (3) + orientation (3)               6 rows
-      3. posture legs/waist/wrists + joint-limit push        (whatever
-                 null space is left: 35 - 16 = 19 DOFs)
+      3. posture waist/wrists + joint-limit push             (whatever
+                 null space is left: 23 - 16 = 7 DOFs)
 
    The grip can never be traded for the pelvis: if the pelvis target
    is out of reach, the hands stay on the bar and the pelvis stops
@@ -41,6 +45,14 @@ LEG    = {s: [f'{s}_hip_pitch_joint',  f'{s}_hip_roll_joint',
               f'{s}_ankle_pitch_joint', f'{s}_ankle_roll_joint'] for s in SIDES}
 JOINTS = LEG['left'] + LEG['right'] + WAIST + ARM['left'] + ARM['right']
 J      = {name: i for (i, name) in enumerate(JOINTS)}
+
+# The IK solves only for the upper body.  U indexes the IK vector x.
+LEGS   = LEG['left'] + LEG['right']
+UPPER  = WAIST + ARM['left'] + ARM['right']
+U      = {name: 6 + i for (i, name) in enumerate(UPPER)}
+NX     = 6 + len(UPPER)                                         # 23
+ILEG   = [J[n] for n in LEGS]
+IUP    = [J[n] for n in UPPER]
 
 # Each hand's chain runs pelvis -> waist (3) -> arm (7) -> palm.
 CHAIN  = {s: WAIST + ARM[s] for s in SIDES}
@@ -142,12 +154,13 @@ class G1():
 
         # Joint weights: a small weight makes the waist "expensive", so
         # the arms do the pulling.
-        self.W = np.ones(6 + len(JOINTS))
-        self.W[[6 + J[n] for n in WAIST]] = 0.15
+        self.W = np.ones(NX)
+        self.W[[U[n] for n in WAIST]] = 0.15
 
-        # The posture task only pulls on the legs, waist, and wrists.
+        # The posture task only pulls on the waist and wrists (the legs
+        # follow it directly, outside the IK).
         self.wpost = np.array([0.0 if ('shoulder' in n or 'elbow' in n)
-                               else 1.0 for n in JOINTS])
+                               else 1.0 for n in UPPER])
 
         # Start: arms up, then Newton-Raphson (lam = 1/dt) onto the bar
         # with the pelvis held at the given pose.
@@ -162,7 +175,7 @@ class G1():
             self.step(pelvis, vzero(), Rpelvis, vzero(), qnom, lam=1/dt)
 
     def hand(self, s):
-        '''Grip point position, hand orientation, and the 6x35 world
+        '''Grip point position, hand orientation, and the 6x23 world
         Jacobian, including the floating pelvis columns.'''
         (p, R, Jv, Jw) = self.chains[s].fkin(self.q[self.idx[s]])
         r  = R @ GRIP[s]                      # palm -> grip point
@@ -170,11 +183,11 @@ class G1():
         Jv = self.R @ (Jv - crossmat(r) @ Jw)
         Jw = self.R @ Jw
 
-        Jh = np.zeros((6, 6 + len(JOINTS)))
+        Jh = np.zeros((6, NX))
         Jh[0:3, 0:3] = Reye()                 # pelvis translation
         Jh[0:3, 3:6] = -crossmat(p - self.p)  # pelvis rotation
         Jh[3:6, 3:6] = Reye()
-        Jh[:, [6 + i for i in self.idx[s]]] = np.vstack((Jv, Jw))
+        Jh[:, [U[n] for n in CHAIN[s]]] = np.vstack((Jv, Jw))
         return (p, self.R @ R, Jh)
 
     def tasks(self, pd, Rd):
@@ -188,7 +201,7 @@ class G1():
                      PERP @ cross(R @ GRIPAXIS[s], ny())]     # axis || bar
         Jgrip = np.vstack(rows)
         egrip = np.concatenate(errs)
-        Jpel  = np.eye(6, 6 + len(JOINTS))                    # [I6  0]
+        Jpel  = np.eye(6, NX)                                 # [I6  0]
         epel  = np.concatenate((ep(pd, self.p), eR(Rd, self.R)))
         return (Jgrip, egrip, Jpel, epel)
 
@@ -200,7 +213,8 @@ class G1():
 
     def step(self, pd, vd, Rd, wd, qnom, lam=None):
         '''One IK step toward the desired pelvis (pd, vd, Rd, wd) and
-        posture qnom.  Returns qdot (35) and the errors (10 grip + 6).'''
+        posture qnom.  Returns qdot = [v, w, 29 joints] (35) and the
+        errors (10 grip + 6).'''
         lam = lam or self.lam
         (J1, e1, J2, e2) = self.tasks(pd, Rd)
         xr1 = lam * e1                                  # the bar is still
@@ -212,19 +226,25 @@ class G1():
             # alone (the null space N1 of the grip), and only asking for
             # what step 1 didn't already do.
             J1inv = pinv(J1, self.W, self.gamma)
-            N1    = np.eye(len(self.W)) - J1inv @ J1
-            qdot  = J1inv @ xr1
-            qdot += N1 @ pinv(J2 @ N1, self.W, self.gamma2) @ (xr2 - J2 @ qdot)
+            N1    = np.eye(NX) - J1inv @ J1
+            x     = J1inv @ xr1
+            x    += N1 @ pinv(J2 @ N1, self.W, self.gamma2) @ (xr2 - J2 @ x)
         else:
             # Update 1: all 16 rows in one least-squares problem.
-            qdot = pinv(Jall, self.W, self.gamma) @ np.concatenate((xr1, xr2))
+            x = pinv(Jall, self.W, self.gamma) @ np.concatenate((xr1, xr2))
 
         # 3. Posture and a push away from within 0.15 rad of any joint
-        # limit, in the null space of all 16 task rows.
+        # limit.  Upper body: in the null space of all 16 task rows.
+        # Legs: directly (no task uses them, so nothing to protect).
         push = np.maximum(QLO + 0.15 - self.q, 0) - np.maximum(self.q - QHI + 0.15, 0)
-        qsec = np.concatenate((np.zeros(6), self.lams * self.wpost * (qnom - self.q)
-                                            + self.lamlim * push))
-        qdot += (np.eye(len(qsec)) - pinv(Jall, self.W, self.gamma) @ Jall) @ qsec
+        (dq, push) = (qnom - self.q, self.lamlim * push)
+        xsec = np.concatenate((np.zeros(6), self.lams * self.wpost * dq[IUP] + push[IUP]))
+        x   += (np.eye(NX) - pinv(Jall, self.W, self.gamma) @ Jall) @ xsec
+
+        # Assemble the full qdot = [v, w, 29 joints].
+        qdot = np.concatenate((x[0:6], np.zeros(len(JOINTS))))
+        qdot[[6 + i for i in IUP]]  = x[6:]
+        qdot[[6 + i for i in ILEG]] = self.lams * dq[ILEG] + push[ILEG]
 
         # Integrate the pelvis (v, w) and the joints.
         (v, w) = (qdot[0:3], qdot[3:6])
