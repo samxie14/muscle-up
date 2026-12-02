@@ -2,11 +2,14 @@
 
    The G1 does a full bar muscle-up: hang, pull, transition (dip),
    press to straight-arm support, hold, then lower back down.  Repeats
-   every 12 s.  Two test motions push the pelvis target out of reach:
+   every 12 s.  Three test motions push the pelvis target out of reach:
 
       motion:=muscleup              the muscle-up (default)
       motion:=low   target:=-1.0    hang, then ask the pelvis to drop to
                                     z = target below the bar (too low)
+      motion:=high  target:=0.40    muscle-up to support, then ask the
+                                    pelvis to rise to z = target above
+                                    the bar (too high)
       motion:=side  target:=0.40    pull up, then ask the pelvis to slide
                                     y = target along the bar (+ left, - right)
       priority:=false               update 1's equal-weight IK, to compare
@@ -57,6 +60,11 @@ def knots(motion, target):
     if motion == 'low':
         LOW  = HANG + [0, 0, target - HANG[2], 0, 0, 0]
         return [(HANG, 0.0), (HANG, 1.0), (LOW, 3.0), (LOW, 6.0), (HANG, 8.0)]
+    if motion == 'high':
+        HIGH = SUPPORT + [0, 0, target - SUPPORT[2], 0, 0, 0]
+        return [(HANG, 0.0), (HANG, 1.0), (PULL, 3.0), (DIP, 4.5),
+                (SUPPORT, 6.0), (HIGH, 8.0), (HIGH, 11.0), (SUPPORT, 13.0),
+                (SUPPORT, 13.5), (DIP, 15.0), (PULL, 16.5), (HANG, 18.0)]
     if motion == 'side':
         SIDE = PULL + [0, target, 0, 0, 0, 0]
         return [(HANG, 0.0), (HANG, 1.0), (PULL, 3.0), (SIDE, 5.0),

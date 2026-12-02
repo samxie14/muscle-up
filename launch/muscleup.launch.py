@@ -2,6 +2,7 @@
 
    ros2 launch muscleup_update1 muscleup.launch.py
    ros2 launch muscleup_update1 muscleup.launch.py motion:=low  target:=-1.0
+   ros2 launch muscleup_update1 muscleup.launch.py motion:=high target:=0.40
    ros2 launch muscleup_update1 muscleup.launch.py motion:=side target:=0.40
    ros2 launch muscleup_update1 muscleup.launch.py motion:=low  target:=-1.0 priority:=false
 
@@ -28,9 +29,9 @@ def generate_launch_description():
         robot_description = file.read()
 
     motion = DeclareLaunchArgument('motion', default_value='muscleup',
-                                   description='muscleup, low, or side')
+                                   description='muscleup, low, high, or side')
     target = DeclareLaunchArgument('target', default_value='0.0',
-                                   description='low: pelvis z (m); side: pelvis y (m)')
+                                   description='low/high: pelvis z (m); side: pelvis y (m)')
     priority = DeclareLaunchArgument('priority', default_value='true',
                                    description='false = update 1 equal weights')
     view = DeclareLaunchArgument('view', default_value='muscleup_side.rviz',

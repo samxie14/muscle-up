@@ -4,6 +4,7 @@
 
       python3 report/check2.py                      the muscle-up
       python3 report/check2.py low  -1.0            pelvis asked to go too low
+      python3 report/check2.py high  0.40           pelvis asked to go too high
       python3 report/check2.py side  0.40           too far left (- = right)
       python3 report/check2.py low  -1.0 --equal    update 1's equal weights
       python3 report/check2.py low  -1.0 --gamma 0  no damping (grip and pelvis)

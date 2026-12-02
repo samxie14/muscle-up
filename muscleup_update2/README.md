@@ -10,8 +10,8 @@ New in update 2:
 2. **Task priority.** The grip is priority 1, the pelvis is priority 2, and
    posture is priority 3. Update 1 put all 16 task rows into one
    equal-weight least-squares solve.
-3. **Out-of-reach tests.** The pelvis is asked to go far too low, or far too
-   far left or right. With the new priority the hands stay on the bar and the
+3. **Out-of-reach tests.** The pelvis is asked to go far too low, far too
+   high, or far too far left or right. With the new priority the hands stay on the bar and the
    body stops at the edge of reach. Joint speeds stay at 7 rad/s or less.
 
 | Time (s) | Phase      | Pelvis motion                      |
@@ -35,6 +35,7 @@ as update 1, then:
 ```bash
 ros2 launch muscleup_update1 muscleup.launch.py                          # the muscle-up
 ros2 launch muscleup_update1 muscleup.launch.py motion:=low  target:=-1.0  # pelvis far too low
+ros2 launch muscleup_update1 muscleup.launch.py motion:=high target:=0.40  # far too high
 ros2 launch muscleup_update1 muscleup.launch.py motion:=side target:=0.40  # far too far left
 ros2 launch muscleup_update1 muscleup.launch.py motion:=side target:=-0.40 # far too far right
 ros2 launch muscleup_update1 muscleup.launch.py motion:=low target:=-1.0 priority:=false  # update 1's equal weights
@@ -48,6 +49,7 @@ See `STUDY_GUIDE.md` for the full explanation of every piece.
 ```bash
 python3 report/check2.py                      # muscle-up
 python3 report/check2.py low  -1.0            # pelvis target z = -1.0 m below the bar
+python3 report/check2.py high  0.40           # pelvis target z = +0.40 m above the bar
 python3 report/check2.py side  0.40           # pelvis target 0.40 m toward the left hand
 python3 report/check2.py side -0.40           # ... toward the right hand
 python3 report/check2.py low  -1.0 --equal    # update 1's equal weights, for comparison
@@ -158,7 +160,31 @@ the error between the pelvis and the grip.
 **No damping:** 1/σ → ∞. The arms whip through every limit, and the elbows
 wind to 4–11 rad.
 
-### 5.2 Too far left / right (`side`): the far arm is straight at |y| ≈ 0.30–0.35
+### 5.2 Too high (`high`): the arms are fully straight at z ≈ +0.22
+
+The robot does the muscle-up to support (z = +0.12), and then the pelvis is
+asked to rise to the target and hold for 3 s. It pauses 0.5 s at support on
+the way back down, like the normal muscle-up does. Cycle: 18 s.
+
+| Target z | Grip-first: hand err / pelvis short / max speed | Equal weights: hand / pelvis / speed | No damping: hand / speed |
+|---|---|---|---|
+| +0.20 | 1.7 mm / 20 mm / 1.5 rad/s | 4.2 mm / 8 mm / 1.5 rad/s | 0.1 mm / 1.5 rad/s |
+| +0.30 | 3.5 mm / 84 mm / 1.7 rad/s | 26 mm / 50 mm / 2.2 rad/s | 65 mm / 68 rad/s |
+| +0.50 | 4.5 mm / 281 mm / 2.7 rad/s | 137 mm / 165 mm / 63 rad/s | 684 mm / 321 rad/s |
+| +1.00 | 5.4 mm / 781 mm / 4.4 rad/s | | |
+
+- **This is the same straight-arm singularity as "too low", flipped.** In
+  support the arms point down from the bar to the pelvis. At z ≈ +0.22 they
+  are straight (elbows 1.43–1.44 rad), so nothing can push the pelvis any
+  higher. Grip-first stops the pelvis there with the hands on the bar.
+- **Equal weights** pulls the hands 26–137 mm off the bar to get the pelvis
+  closer. **No damping** whips the arms (68–321 rad/s) and, at +0.50, the
+  loop no longer repeats (cycle 2 differs from cycle 1 by 3.5 rad).
+- **Limits:** none crossed up to +0.30. At +0.50 and +1.00 the elbows go
+  0.002–0.004 rad past their bent limit at the bottom of the dip on the way
+  down. Without the 0.5 s pause at support it was 0.008–0.013 rad.
+
+### 5.3 Too far left / right (`side`): the far arm is straight at |y| ≈ 0.30–0.35
 
 | Target \|y\| | Grip-first: hand / pelvis short / speed | Equal weights: hand / pelvis / speed | No damping: hand / speed |
 |---|---|---|---|
@@ -175,7 +201,7 @@ wind to 4–11 rad.
 - **The price of γ2 = 0.05** is pelvis lag near the reach edge: 15 mm at
   0.30, against 5 mm with equal weights at γ = 0.02.
 
-### 5.3 What each update 2 change buys (measured with it removed)
+### 5.4 What each update 2 change buys (measured with it removed)
 
 | Change | Without it |
 |---|---|
@@ -184,45 +210,147 @@ wind to 4–11 rad.
 | γ2 = 0.05 for the pelvis | 88 rad/s, elbows bent backwards (z = −1.0) |
 | Pelvis error cap 0.10 m | 75 rad/s, 126 mm hand error (z = −1.5) |
 
-It's still kinematics only: no forces, torques, dynamics, or collision
-checks.
+### 5.5 What keeps the hands on the bar
 
-## 6. Where each method comes from
+The **grip task (priority 1)** does. Each hand has 5 constraints:
 
-Everything in update 2 is built from HW5–HW7 and the course `utils`
-package. The first table lists what comes straight from a homework. The
-second lists the few pieces that go past the homeworks, and why each one
-follows from them.
+- **Grip point on the bar axis (3 rows).** Its target `PHAND` is fixed in
+  the world, so the hand can't slide along the bar, lift off it, or move
+  around it.
+- **Grip axis along the bar (2 rows).** The hand can't twist off the bar.
+- **Free: rotation about the bar.** That's the roll a real hand makes over
+  the bar in a muscle-up.
 
-### 6.1 Taken directly from the homeworks
+Because it is priority 1, nothing else can trade it away:
 
-| What update 2 does | Where it's from |
-|---|---|
-| `KinematicChain.fkin()` gives each palm's p, R, Jv, Jw from the URDF | HW5 P5–P6 (our own `KinematicChain.py`, unchanged) |
-| `ep`, `eR`, `Rotn`, `Roty`, `crossmat`, `Pose_from_Rp`, `Twist_from_vw` | `utils/TransformHelpers.py` (HW5 onward) |
-| Cubic splines with chosen end velocities (`spline`) | `utils/TrajectoryUtils.py`. HW5 P1(b) sets a nonzero velocity at a via point so the motion doesn't stop there |
-| Trajectory must be C¹ (continuous velocity), and it loops | HW6 P4 (touch-and-go), HW5 P1 (cycle A→B→C→A) |
-| IK step `qdot = J# (vd + lam e)`, `lam = 20` | HW5 P3 (translation), HW5 P4 (orientation), HW6 P3 (full pose) |
-| Integrating `q += dt qdot` every 10 ms cycle | HW5 P3 |
-| Stacking position and orientation rows (`np.vstack`, `np.concatenate`) | HW6 P3 |
-| Weighted pseudo-inverse `W (JW)^+` (waist weight 0.15) | HW6 P1 (scaling by max joint speed; a joint with weight 0 is "locked") |
-| Damped inverse `J^T (J J^T + gamma^2 I)^-1`, choosing γ | HW6 P2(c)–(d), HW7 P3(b) |
-| Pseudo-inverse for a redundant robot (23 DOF, 16 task rows) | HW7 P2(a) |
-| Adding task rows by hand to one Jacobian (update 1's equal-weight stack, kept as `priority:=false`) | HW7 P2(b) (the extra row x7 = ½q1 + q3) |
-| Secondary task in the null space `(I - J#J) qsec` | HW7 P2(c)–(d), HW7 P3(c) |
-| Posture pull `lams (qnom - q)`: speed proportional to distance | HW7 P2(c) (center of joint range), HW7 P3(c) (elbow to −90°) |
-| Out-of-reach tests: pseudo-inverse vs damped, too little vs too much damping | HW7 P3(a)–(b) (reaching outside the workspace) |
-| Singular values / straight-arm singularity in `check2.py` | HW6 P2(a) (SVD), HW7 P1 (condition number) |
-| ROS node: timer at `dt`, `/joint_states`, `/pose`, `/twist`, TF, parameters, launch files | HW5–HW7 skeletons. HW6 adds launch files, HW7 P2 suggests a `mode` parameter |
+1. **Fixed target plus feedback:** `xr1 = lam e1` pulls each grip point
+   back to the bar every 10 ms tick.
+2. **Grip solved first:** `J1# xr1` uses all 23 DOFs with nothing
+   competing.
+3. **Pelvis only in the grip's null space:** `N1 (J2 N1)# (…)`, with
+   `N1 = I − J1# J1`. The extra leading `N1` removes the leak that the
+   weighted, damped pseudo-inverse would otherwise let through (0.1–0.6 mm/s
+   with it, up to 235 mm/s without it).
+4. **Posture only in the null space of all 16 rows:** `N12 xsec`.
+5. **Bounded pelvis requests:** the 0.10 m error cap and `gamma2 = 0.05`.
 
-### 6.2 Beyond the homeworks (each one extends a homework idea)
+In "equal weights" mode (update 1) the grip has no priority, so the hands
+slide off.
 
-| What | What's new | Why it follows from the homeworks |
+**Where the remaining few mm of hand error comes from:** mostly the
+posture term. `N12` is damped and has no extra `N1` in front, so it leaks
+7–121 mm/s into the grip, and the feedback settles at `e1 ≈ leak / lam`.
+Adding the leading `N1` there too (`N1 N12 xsec`) was tested and drops the
+worst hand error to 0.1–0.2 mm in every test, with the same joint speeds.
+It is not applied in the code. The full step-by-step breakdown is in
+`STUDY_GUIDE.md` Section 11.4.
+
+"Slipping" here means hand error in the IK, not a physical slip. This is
+kinematics only: no forces, friction, torques, dynamics, or collision
+checks. So it can't tell whether the real robot's grip would hold.
+
+## 6. Where each method comes from (checked against the class refs)
+
+Every piece of update 2 was checked against the class material:
+
+- **`refs/`**: the HW4–HW6 solution code (`hw4sols`, `hw5sols`, `hw6sols`,
+  including `KinematicChainSol.py` and the launch files), `ROS Runtime
+  Tips.pdf`, and `ROS Cheat Sheet.pdf`.
+- **The HW5, HW6, and HW7 handouts.** There's no HW7 solution code in `refs/`.
+
+Lecture notes weren't available, so "not in the class material" means not
+in any of the above. It may still have come up in lecture.
+
+**Status:** ✅ taken directly from class. 🔶 built by combining or
+extending class pieces (the step beyond class is named). ❌ not in the
+class material.
+
+### 6.1 Kinematics and the robot model
+
+| What we do | Status | Where it's from |
 |---|---|---|
-| **Strict task priority** `J1# xr1 + N1 (J2 N1)# (xr2 - J2 J1# xr1)` | In HW7 the secondary task was a joint velocity `qsec` projected into the null space. Here the second level is a *task* with its own Jacobian J2, solved inside the null space N1 of the grip. | It is HW7's null-space idea applied twice: the pelvis can only use the motions N1 that leave the grip alone, and it asks only for what level 1 didn't already do. The extra `N1 @` in front is there because a *damped* J1# makes N1 only approximately a null space (HW6 P2), and without it the grip leaks 6–10 mm (Section 5.3). |
-| **Floating pelvis** (6 extra unactuated DOFs) | Every homework robot was bolted to the ground. | The pelvis columns `[I, -[(p - p_pelvis)×]; 0, I]` are the rigid-body velocity `v + ω × r`, the same rule the Jacobian is built from in HW5 P6 (`Jv_i = e_i × (p_tip − p_i)`). The pelvis orientation is integrated with `Rotn(ω/|ω|, |ω| dt)`, the axis-angle form from HW5 P4. |
-| **Grip-point shift and 2-row grip axis** (`Jv - [r×] Jw`, `PERP`) | Moving the task point off the palm frame, and keeping only 2 of the 3 rotation rows so the hand can roll about the bar. | The shift is the same `v + ω × r` rule. Keeping a subset of rows extends HW5 P2–P3 (translation only, rotation rows dropped) and HW7 P2(b) (writing custom task rows). The axis error `a × ŷ` is the single-axis version of `eR`. |
-| **Pelvis error cap** (0.10 m) and **joint-limit push** (within 0.15 rad) | Neither appears in the homeworks. | The cap is a guard against HW7 P3's out-of-workspace case: it limits how much feedback `lam e` can ask for. The limit push is HW7 P2(c)'s "stay in the joint range" secondary task, made one-sided so it only acts near a limit. |
-| **Catmull–Rom via-point velocity** `(P[k+1] − P[k−1]) / (T[k+1] − T[k−1])` | HW5 P1(b) uses one 4 s spline to pick the velocity at B. Here it is the average velocity of the two neighboring segments. | Either choice keeps the velocity continuous (C¹, as HW6 P4 requires), because both splines meeting at a knot use the same velocity there. Averaging is just a simple rule for many waypoints. |
-| **Newton–Raphson start** (`lam = 1/dt`, 200 steps) | Not in HW5–HW7. | With `lam = 1/dt`, one IK step `dt · J# (lam e)` becomes `J# e`, the Newton–Raphson update. It reuses the HW5 P3 step with a different gain. (If it was covered in HW4 or lecture, cite that here.) |
-| **Bar marker** (`/visualization_marker_array`) | Display only, not part of the IK. | Same code as update 1's `typewriter.py`. |
+| `KinematicChain.fkin()`: walk the URDF, `Jv_i = n_i × (p_tip − p_i)`, `Jw_i = n_i` | ✅ | `refs/hw5sols/KinematicChainSol.py`. Our `KinematicChain.py` is the same code (only line breaks differ). |
+| Two chains on one robot (pelvis → each palm) | ✅ | HW7 P2(d) builds extra chains (`elbowchain`, `wristchain`) on one URDF. |
+| `ep`, `eR`, `Rotn`, `Roty`, `Reye`, `cross`, `Pose_from_Rp`, `Twist_from_vw`, `Transform_from_Rp` | ✅ | Course `utils/TransformHelpers.py`, used throughout `hw5sols` and `hw6sols`. |
+| Grip-point shift `Jv − [r]× Jw` (task point 6 cm off the palm frame) | 🔶 | Same rule as `KinematicChainSol.py` (`Jv = n × (p_tip − p_i)`), applied to a tip moved by `r`. Equivalent to adding one fixed URDF step. **Beyond class:** writing it as a matrix shift. |
+| Broadcasting `world → pelvis` with a TF broadcaster | ✅ | `ROS Runtime Tips.pdf` §3: "placing the pelvis or body w.r.t. world" at run time, with the Atlas pirouette `view_frames` graph (world → pelvis). The `TransformBroadcaster` calls are as in `hw5p3sol.py`. |
+| **Floating base in the IK:** pelvis v, ω as 6 unactuated DOFs, columns `[I, −[p − p_pelvis]×; 0, I]` | ❌ | Every class robot is fixed-base. Derived from the rigid-body velocity `v + ω × r` (the same rule as above), but **solving for the base inside the IK is not in the class material.** |
+| Integrating the pelvis orientation `R ← Rotn(ω̂, |ω|dt) R` | 🔶 | Axis-angle `Rotn(n, β)` with `ω = n β̇` is `hw5p4sol.py`. **Beyond class:** class only integrates joint angles (`qc += dt qcdot`), never a rotation matrix. |
+
+### 6.2 Trajectory
+
+| What we do | Status | Where it's from |
+|---|---|---|
+| Cubic segments with chosen end velocities, `spline(t, T, p0, pf, v0, vf)` | ✅ | `hw5p1sol.py` case (b). |
+| Holds (zero velocity at both ends) | ✅ | `goto()`, as in `hw5p1sol.py`, `hw6p3sol.py`. |
+| Piecewise-by-time segments, looping with modulo | ✅ | `hw5p1sol.py` (`fmod(self.t, 6.0)` with `if/elif` per segment). We put the segments in a list (`knots`) instead of `if/elif`. |
+| Pelvis pitch as a path variable: `Rd = Roty(pitch)`, `wd = ŷ · pitch_dot` | ✅ | `hw6p3sol.py`: `Rd = Rotz(π/2 sR)`, `wd = nz() · (π/2 sR_dot)`. |
+| **Velocity at a pass-through waypoint: average of the neighbors** `(P[k+1] − P[k−1]) / (T[k+1] − T[k−1])` | ❌ | **Not the class method.** `hw5p1sol.py` uses `goto(2, 4, 0, −π)`: the midpoint velocity of one long spline, which is 1.5× the average. Both are C¹ (HW6 P4's requirement), because neighboring segments share the knot velocity. The averaging rule (Catmull–Rom) is from outside class. |
+
+### 6.3 Inverse kinematics
+
+| What we do | Status | Where it's from |
+|---|---|---|
+| `qdot = J# (vd + λ e)`, λ = 20, dt = 0.01, integrate, error from the last command | ✅ | `hw5p3sol.py`, `hw5p4sol.py`, `hw6p3sol.py`. |
+| Stacking position and orientation rows (`np.vstack`, `np.concatenate`) | ✅ | `hw6p3sol.py`; `ROS Runtime Tips.pdf` §5.4–5.5. |
+| Weighted pseudo-inverse `W (JW)^+` (waist weight 0.15) | ✅ | HW6 P1 (scaling by max joint speed). |
+| Damped inverse `J^T (J J^T + γ² I)^-1` | ✅ | HW6 P2(c)–(d), HW7 P3(b). |
+| Weighted **and** damped in one formula | 🔶 | The two HW6 formulas combined: `W (JW)^T [(JW)(JW)^T + γ² I]^-1`. Neither homework uses both at once. |
+| Pseudo-inverse for a redundant robot | ✅ | HW7 P2(a); `np.linalg.pinv` in `ROS Runtime Tips.pdf` §5.9. |
+| Secondary task in the null space `(I − J#J) q̇_sec` | ✅ | HW7 P2(c)–(d), HW7 P3(c). |
+| Posture pull `λ_s (q_nom − q)`, speed proportional to distance | ✅ | HW7 P2(c) (center of joint range), HW7 P3(c) (elbow to −90°). |
+| Joint-limit push, only within 0.15 rad of a limit | 🔶 | HW7 P2(c)'s "stay in range" secondary task. **Beyond class:** one-sided, with a margin. |
+| Custom task rows: 2 of 3 rotation rows (`PERP`), error `a × ŷ` | 🔶 | Dropping rows: HW5 P2–P3 (translation only). Adding a hand-made row: HW7 P2(b). `a × ŷ` is the one-axis version of `eR = ½ Σ R[:,i] × Rd[:,i]`. **Beyond class:** keeping a partial orientation task. |
+| Equal-weight stack of all 16 rows (update 1, kept as `priority:=false`) | ✅ | HW7 P2(b) (one solve with an added row). |
+| **Strict task priority** `J1# xr1 + N1 (J2 N1)# (xr2 − J2 J1# xr1)` | ❌ | In class the null space only takes a joint velocity `q̇_sec` (HW7). **Projecting a second *task*, with its own Jacobian, into the first task's null space is not in the class material.** It's the next step of the HW7 idea. (HW7 P2(d) says "as we are starting to discuss in class", so it may have been in lecture.) |
+| Extra leading `N1` (`N1 (J2 N1)#`) | ❌ | Follows from the above. It's needed because a weighted, damped `(J2 N1)#` doesn't stay exactly in the null space. |
+| Different damping per level (γ = 0.02 grip, γ2 = 0.05 pelvis) | 🔶 | Choosing γ: HW6 P2, HW7 P3(b). **Beyond class:** a separate γ for each priority level. |
+| **Pelvis error cap** (feedback error limited to 0.10 m) | ❌ | Not in the class material. A guard for the out-of-workspace case of HW7 P3. |
+| Newton–Raphson start | ✅ | `hw4p2sol.py`: `qdelta = inv(J) @ xdelta`, iterate, and the initial guess picks the branch. Ours runs the same update through the IK step (λ = 1/dt gives `Δq = J# e`) with a pseudo-inverse in place of `inv(J)`. |
+
+### 6.4 ROS, launch, and tooling
+
+| What we do | Status | Where it's from |
+|---|---|---|
+| Node structure: `Future`, 100 Hz timer, `self.t = −dt`, `now += Duration`, wait for a `/joint_states` subscriber, `shutdown()` | ✅ | Every `hw5sols` / `hw6sols` node. |
+| Publishing `/joint_states`, `/pose`, `/twist` | ✅ | `hw5p3sol.py`, `hw6p3sol.py`. |
+| Publishing the fixed finger joints in `/joint_states` | ✅ | Same `JointState` message, extra names. Without them those links have no TF (Runtime Tips §3). |
+| Launch file: `robot_state_publisher` + RViz + our node, `on_exit=Shutdown()` | ✅ | `refs/hw5sols/launch/*`, `refs/hw6sols/launch/*`. |
+| Launch arguments (`DeclareLaunchArgument`, `LaunchConfiguration`) | 🔶 | Imported in every class launch file but never used there. **Beyond class:** actually declaring and passing them. |
+| `ParameterValue`, `PathJoinSubstitution` (typed args, RViz config path) | ❌ | Not in the class material. Standard ROS 2 launch API. |
+| Node parameters (`declare_parameter` for `motion`, `target`, `priority`) | 🔶 | `ROS Runtime Tips.pdf` §2.5 covers `ros2 param` but says our nodes "probably don't define any parameters (yet)". HW7 P2 suggests "a mode parameter". **Beyond class:** declaring them in code. |
+| **Bar drawn with a `MarkerArray`** | ❌ | Not in the class material. Display only; doesn't affect the IK. |
+| SVD / smallest singular value in `check2.py` | ✅ | HW6 P2(a), HW7 P1; `np.linalg.svd` in Runtime Tips §5.9. |
+| **Running the IK offline without ROS** (`check2.py` builds `KinematicChain` from the URDF file with a stub node) | ❌ | Our own test tool. It reuses `parse_HTML` from `KinematicChainSol.py` but bypasses the ROS node. |
+
+### 6.5 Summary: what is not from class
+
+| Item | Why it's there | How to justify it |
+|---|---|---|
+| Floating base inside the IK | The G1 hangs; nothing is bolted down. | `v + ω × r`, the same rule as `Jv` in `KinematicChainSol.py`. |
+| Strict task priority (+ the extra `N1`) | So the grip can't be traded for the pelvis (Section 5). | HW7's null-space idea applied to a second task. |
+| Pelvis error cap | Bounded requests when the target is unreachable. | Saturating the HW5 P3 feedback term. |
+| Catmull–Rom via-point velocity | One rule for any list of waypoints. | Class uses `goto()`'s midpoint velocity; either gives C¹. Could switch to the class rule. |
+| `ParameterValue`, `PathJoinSubstitution`, `MarkerArray` | Launch plumbing and drawing the bar. | Standard ROS 2 API; no effect on the robotics. |
+| Offline `check2.py` | Testing without RViz. | A test harness, not part of the robot code. |
+
+Everything else is either straight from class (✅) or a small,
+named step beyond it (🔶).
+
+### 6.6 Numbers and derivations not computed by the running code
+
+The class asked for some things to be solved by hand. For example, HW5
+P1(b) asks for the velocity at B. This lists every number or derivation in
+update 2 that the code doesn't compute while running, who produced it, and
+what you should be able to redo yourself.
+
+| Item | How it was produced | What to be able to do yourself |
+|---|---|---|
+| **Waypoint velocities** (e.g. v(PULL) = +0.166 m/s in z) | **Not solved by hand.** `trajectory()` computes them every tick from `(P[k+1] − P[k−1]) / (T[k+1] − T[k−1])`. | The HW5 P1(b) skill: compute one by hand and explain why it gives C¹. The worked example in `STUDY_GUIDE.md` §15.1 (v(PULL), v(DIP), the cubic's coefficients for the pull) **was computed by Claude**. Re-derive it yourself. If you switch to the class rule (`goto` midpoint, §6.2), derive the 1.5× factor too. |
+| **`GRIP` offset** `(0.062, ∓0.038, 0)` and **`FINGERS` angles** | Hard-coded in update 1 (first commit, `samxie14`). **No derivation is recorded** in the repo. | How they were found: where the bar sits in the palm frame, and the finger angles that wrap each segment tangent to a 1.6 cm bar. If you can't reproduce this, write it down or ask whoever chose them. |
+| **`GRIPAXIS` signs** (−z left, +z right) | Read off the mirrored palm frames in the URDF. Not written down as a derivation. | Show from the URDF (or RViz TF) which palm axis points along +ŷ for each hand. |
+| **Waypoints** `HANG`, `PULL`, `DIP`, `SUPPORT` | Design choices, tuned and checked with `check2.py`. Not derived. | Say why each value was chosen. For example, HANG z = −0.73 is just short of full arm extension (−0.78). |
+| **Gains and weights** (`lams` 5, `lamlim` 50, γ 0.02 / γ2 0.05, waist `W` 0.15, cap 0.10 m) | Tuned by running. λ = 20 is the class value. | How each was tuned: the HW6 P2 / HW7 P2(d) approach (too small vs too big, keep doubling). |
+| **Edges of reach** (z ≈ −0.78, z ≈ +0.22, \|y\| ≈ 0.30–0.35) | **Measured** by running `check2.py`. The +0.22 was measured by Claude this session. | Optional: estimate one by hand from the arm length (about 0.49 m shoulder to grip point) and compare. |
+| **Why `N1` appears twice**, and the grip-leak analysis (`STUDY_GUIDE.md` §11.4) | **Derived and measured by Claude** this session. | Explain why a weighted, damped `(J2 N1)#` isn't exactly in the grip's null space, and what the extra `N1` fixes. |
+| **Floating-base Jacobian** `[I, −[p − p_pelvis]×; 0, I]` and the **grip shift** `Jv − [r]× Jw` | Derived in update 1 (README §3) from `v + ω × r`. | Derive both on paper. Neither is in the class solutions (§6.1), so you must be able to justify them. |

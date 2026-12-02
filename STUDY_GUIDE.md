@@ -12,7 +12,7 @@ few one-off diagnostics on the update 2 code.
 4. [Degrees of freedom](#4-degrees-of-freedom), including which ones are really needed
 5. [Forward kinematics: `KinematicChain.fkin`](#5-forward-kinematics-kinematicchainfkin)
 6. [From the palm to the grip point](#6-from-the-palm-to-the-grip-point)
-7. [The floating base: the 6×35 hand Jacobian](#7-the-floating-base-the-635-hand-jacobian)
+7. [The floating base: the 6×23 hand Jacobian](#7-the-floating-base-the-623-hand-jacobian)
 8. [The tasks: what we specify and how](#8-the-tasks-what-we-specify-and-how)
 9. [The 5 hand constraints, in full detail](#9-the-5-hand-constraints-in-full-detail)
 10. [The pseudo-inverse: weighted and damped](#10-the-pseudo-inverse-weighted-and-damped)
@@ -44,16 +44,19 @@ bar muscle-up in RViz:
 It repeats every 12 s.
 
 The pelvis isn't attached to anything, so we model it as a **floating base**:
-6 extra virtual DOFs, which brings the total to **35**. We broadcast
-`world → pelvis` ourselves.
+6 extra virtual DOFs, which brings the total to **35** (6 + 29 joints). The
+IK solves for **23** of them (pelvis, waist, arms). The 12 legs touch no task,
+so they just follow their posture directly. We broadcast `world → pelvis`
+ourselves.
 
 The IK has **three priority levels**:
 
 1. **Grip (10 rows).** Each hand keeps a point on the bar (3) and keeps its
    grip axis along the bar (2). It can still roll about the bar.
 2. **Pelvis (6 rows).** The pelvis follows a spline trajectory.
-3. **Posture.** Legs, waist, and wrists go to a nominal pose, and a push keeps
-   joints away from their limits. This uses the 19 leftover DOFs.
+3. **Posture.** Waist and wrists go to a nominal pose, and a push keeps
+   joints away from their limits. This uses the 7 leftover DOFs. (The legs
+   go to their nominal pose too, outside the solve.)
 
 Every pseudo-inverse is weighted (so the waist is expensive) and damped (so
 the IK is stable near singularities).
@@ -84,8 +87,8 @@ arms whip through their joint limits at about 1000 rad/s.
         │      │ 1. trajectory(t) → pd, vd, Rd, wd, qnom   (muscleup.py)    │
         │      │ 2. G1.step(...)                            (g1.py)         │
         │      │      tasks():  hand('left'), hand('right') → fkin()        │
-        │      │                → J1 (10×35), e1;  J2 (6×35), e2           │
-        │      │      priority solve → qdot (35)                            │
+        │      │                → J1 (10×23), e1;  J2 (6×23), e2           │
+        │      │      priority solve → x (23); legs → posture; qdot (35)    │
         │      │      integrate: pelvis p, R and joints q                   │
         │      │ 3. publish TF world→pelvis (p, R)                          │
         │      │    publish /joint_states (29 joints + 14 fixed fingers)    │
@@ -137,13 +140,21 @@ means the pelvis is 0.73 m below the bar, at world z = 0.87.
 | Waist | 3 | yaw, roll, pitch | both hand Jacobians (shared) |
 | Left arm | 7 | shoulder pitch, roll, yaw, elbow, wrist roll, pitch, yaw | left hand |
 | Right arm | 7 | same | right hand |
-| **IK total** | **35** | | |
+| **Total** | **35** | | |
+| **Solved by the IK** | **23** | pelvis (6) + waist (3) + arms (14) | |
 | Fingers | 14 | per hand: index 0/1, middle 0/1, thumb 0/1/2 | not in the IK: fixed angles |
 
-The URDF has 29 + 14 = 43 movable joints. The IK solves for 35.
+The URDF has 29 + 14 = 43 movable joints. The IK solves for 23; the 12 legs
+are set directly from their posture term (4.3).
 
-The order in code is `qdot = [v (3), ω (3), legs (12), waist (3), left arm (7), right arm (7)]`.
-The joint order is `JOINTS` in `g1.py`, line 42, and `J[name]` gives a joint's index.
+Two orderings in code:
+
+- **The IK vector** `x = [v (3), ω (3), waist (3), left arm (7), right arm (7)]`
+  (23). `UPPER` in `g1.py` lists the 17 joints, and `U[name]` gives a joint's
+  column (already offset by 6).
+- **The full state** `qdot = [v (3), ω (3), legs (12), waist (3), left arm (7), right arm (7)]`
+  (35), which `step()` returns and the node publishes. The joint order is
+  `JOINTS`, and `J[name]` gives a joint's index in `q`.
 
 ### 4.2 What we specify, and what's left over
 
@@ -152,29 +163,31 @@ The joint order is `JOINTS` in `g1.py`, line 42, and `J[name]` gives a joint's i
 | Grip rows (5 per hand × 2) | 10 |
 | Pelvis rows | 6 |
 | **Specified (primary)** | **16** |
-| Left over for posture | 35 − 16 = **19** |
+| Left over for posture | 23 − 16 = **7** |
 
 Measured, with the pseudo-inverses as built: the null-space projector `N1` of the grip has
-trace 25.0 (35 − 10), and the projector `N12` of all 16 rows has trace 19.3
-(about 19; damping makes it slightly more than 19).
+trace 13.0 (23 − 10), and the projector `N12` of all 16 rows has trace 7.3
+(about 7; damping makes it slightly more than 7).
 
 ### 4.3 Which DOFs actually matter? (the "that's a lot to solve for" question)
 
-**Short answer:** the 12 leg DOFs aren't needed in the IK. The other 23 are.
+**Short answer:** the 12 leg DOFs aren't needed in the IK, so the code no
+longer solves for them. The other 23 are needed.
 
-**Legs (12): not needed.** We verified this numerically:
+**Legs (12): not needed, so they're out of the solve.** We verified this
+numerically before removing them:
 
-- The 12 leg columns of the 16×35 task Jacobian are exactly zero. A hip or
+- The 12 leg columns of the old 16×35 task Jacobian were exactly zero. A hip or
   knee can't move a hand or the pelvis frame.
 - So the weighted, damped pseudo-inverse has zero rows for the legs, and the
   null-space projector is exactly the identity on the leg block (error 0.0).
 - So the IK's leg velocity is exactly `lams·(qnom − q)`, the posture term,
   to machine precision.
-- That means the legs are **decoupled**. Including them costs some matrix
-  size but changes nothing. We could equally set `q_legs` directly from the
-  trajectory and solve a 23-DOF problem with the same result.
-- We keep them in the vector so the code has one uniform 35-DOF state. The
-  answer to "how many DOFs matter" is **23**.
+- That means the legs are **decoupled**. Including them cost matrix size but
+  changed nothing.
+- So `step()` now solves a 23-DOF problem and sets
+  `qdot_legs = lams (qnom − q) + push` directly. Old and new agree to within
+  1e-12 rad over 300 steps, and every `check2.py` result is unchanged.
 
 **Pelvis (6): needed.** It's the floating base. The hands are fixed to the
 bar, so the whole body moves *because* the pelvis moves. It's also what lets
@@ -197,7 +210,7 @@ joint-limit tasks use that spare room.
 
 **Redundancy, counted only over the DOFs that matter:** 23 − 16 = 7. That's
 3 (waist) + 2 (left arm) + 2 (right arm), once the pelvis task has pinned the
-6 pelvis DOFs. The 19 total is those 7 plus the 12 decoupled legs.
+6 pelvis DOFs.
 
 ---
 
@@ -249,7 +262,7 @@ p_grip = p_palm + r
 v_grip = v_palm + ω × r = Jv q̇ + (Jw q̇) × r = Jv q̇ − r × (Jw q̇) = (Jv − [r]× Jw) q̇
 ```
 
-So `Jv_grip = Jv − crossmat(r) @ Jw`. This is `g1.py`, lines 168–170. The
+So `Jv_grip = Jv − crossmat(r) @ Jw`. This is in `G1.hand()`, `g1.py`. The
 angular Jacobian doesn't change, because the whole hand rotates together.
 
 The finger angles were chosen so each finger segment is tangent to a 1.6 cm
@@ -258,7 +271,7 @@ solved for.
 
 ---
 
-## 7. The floating base: the 6×35 hand Jacobian
+## 7. The floating base: the 6×23 hand Jacobian
 
 The chain's numbers are in the pelvis frame. We need world coordinates, and we
 need the pelvis motion columns. The world position is
@@ -277,29 +290,30 @@ Differentiate it, with the pelvis moving at (v, ω) and the joints at q̇:
 Written as a matrix, using `a × b = −[b]× a`:
 
 ```
-              pelvis v   pelvis ω               this chain's 10 joints     other 19 joints
+              pelvis v   pelvis ω               this chain's 10 joints     other arm's 7 joints
 J_hand =  [     I      −[p − p_pelvis]×          R_pelvis · Jv_grip            0          ]   3 rows (linear)
           [     0             I                  R_pelvis · Jw                 0          ]   3 rows (angular)
 ```
 
-This is `G1.hand()`, `g1.py` lines 164–178. Each hand Jacobian has 16 non-zero
-columns: 6 pelvis + 3 waist + 7 arm.
+This is `G1.hand()` in `g1.py`. It has 23 columns (6 pelvis + 17 upper-body
+joints; the legs aren't in the solve, see 4.3). Each hand Jacobian has 16
+non-zero columns: 6 pelvis + 3 waist + its own 7 arm joints.
 
 **This is also why the grip Jacobian `J1` is never singular.** The pelvis
 columns alone can translate and rotate both hands in any direction. At the
-hang, the singular values of `J1` (10×35) run from 3.11 down to 0.177: full
+hang, the singular values of `J1` (10×23) run from 3.11 down to 0.177: full
 rank, far from 0.
 
 ---
 
 ## 8. The tasks: what we specify and how
 
-`G1.tasks()` (`g1.py` lines 180–193) returns two separate tasks:
+`G1.tasks()` (`g1.py`) returns two separate tasks:
 
 | | Rows | Jacobian | Error | Desired |
 |---|---|---|---|---|
 | **Task 1: grip** | 10 | `J1` = stack of `[Jh_L[0:3]; PERP@Jh_L[3:6]; Jh_R[0:3]; PERP@Jh_R[3:6]]` | `e1` = `[ep(PHAND_L, p_L); PERP@(a_L × ŷ); …right…]` | the hands fixed on the bar, so the desired velocity is 0 |
-| **Task 2: pelvis** | 6 | `J2 = [I₆ 0]` (`np.eye(6, 35)`) | `e2 = [ep(pd, p_pelvis); eR(Rd, R_pelvis)]` | the spline `pd(t)`, `Rd(t) = Roty(pitch(t))` |
+| **Task 2: pelvis** | 6 | `J2 = [I₆ 0]` (`np.eye(6, 23)`) | `e2 = [ep(pd, p_pelvis); eR(Rd, R_pelvis)]` | the spline `pd(t)`, `Rd(t) = Roty(pitch(t))` |
 
 **Error functions, from the course `TransformHelpers`:**
 
@@ -343,7 +357,7 @@ PERP     = np.vstack((nx(), nz()))          # 2x3 = [[1,0,0],
                                             #        [0,0,1]]   keeps x and z rows
 
 for s in SIDES:
-    (p, R, Jh) = self.hand(s)                       # grip point, hand R, 6x35 Jacobian
+    (p, R, Jh) = self.hand(s)                       # grip point, hand R, 6x23 Jacobian
     rows += [Jh[0:3],                               # constraints 1-3: linear rows
              PERP @ Jh[3:6]]                        # constraints 4-5: omega_x, omega_z rows
     errs += [ep(PHAND[s], p),                       # 3 position errors
@@ -380,7 +394,39 @@ for s in SIDES:
 - Fixing all 6 would mean writing a hand-roll trajectory by hand that matches
   whatever the arms naturally do. Leaving it free lets the IK find the roll.
 
-### 9.6 Subtleties
+### 9.6 What decides how far the hand rolls
+
+Dropping the ω_y row means **no task says anything about roll**. The roll
+comes out of the rest of the solve:
+
+1. **The pelvis task.** As the body moves over the bar, the forearm
+   swings from below the bar to above it. The arm joints that do that
+   rotate the hand about ŷ. The grip rows only block the other two
+   rotations, so the hand rolls along with the forearm.
+2. **The pseudo-inverse picks the smallest weighted joint motion** that does
+   the grip and the pelvis. It never adds roll for its own sake.
+3. **Posture (level 3)** pulls the wrists toward 0, in whatever null space
+   is left. So when the roll is free to go either way, the wrists stay
+   near neutral.
+4. **The joint-limit push** keeps the wrists off their limits.
+
+So the roll is never commanded. It's whatever the arms need for the body to
+get over the bar, about 187° in one rep.
+
+### 9.7 How this maps to "6 DOF of a hand"
+
+| Hand DOF | Coded as | Rows in J1 |
+|---|---|---|
+| Move along world x, y, z | `ep(PHAND, p)` with `Jh[0:3]`: grip point held at a fixed spot on the bar axis | 3 |
+| Tilt about world x | `(a × ŷ)_x` with `Jh[3]` (ω_x) | 1 |
+| Tilt about world z | `(a × ŷ)_z` with `Jh[5]` (ω_z) | 1 |
+| **Roll about world y (the bar)** | **no row**: `PERP` drops `Jh[4]` (ω_y) and the always-zero `(a × ŷ)_y` | 0 |
+
+The rows are all in **world** coordinates. Since the bar is the world y axis,
+"drop ω_y" means exactly "allow rotation about the bar", whatever the
+hand's current orientation.
+
+### 9.8 Subtleties
 
 - **Why the sign of `GRIPAXIS` differs.** The two palm frames are mirror
   images, so −z for the left and +z for the right both end up along +ŷ.
@@ -396,7 +442,7 @@ for s in SIDES:
 ## 10. The pseudo-inverse: weighted and damped
 
 ```python
-def pinv(Jt, W, gamma):           # g1.py line 116
+def pinv(Jt, W, gamma):           # g1.py
     JW = Jt * W                   # scale column j by W[j]
     return (W[:, None] * JW.T) @ np.linalg.inv(JW @ JW.T + gamma**2 * np.eye(len(Jt)))
 ```
@@ -496,33 +542,122 @@ different muscle-up.
 ### 11.3 Level 3
 
 The posture term goes through `I − J12# J12`, the null space of all 16 rows.
-It can only use the ~19 leftover DOFs, so it never disturbs the grip or the
-pelvis.
+It can only use the ~19 leftover DOFs, so in exact arithmetic it never
+disturbs the grip or the pelvis. With damping it leaks a little into the
+grip; see 11.4, step 5.
+
+### 11.4 How exactly priority 1 keeps the hands on the bar
+
+There is no single "don't slip" line. Six pieces of `G1.step` work together.
+Write the IK result as three terms and ask what each one does to the hands,
+i.e. compute `J1 · term` (grip velocity, which should be 0 because the bar
+doesn't move):
+
+```
+x = J1# xr1                                     grip term
+  + N1 (J2 N1)# (xr2 − J2 J1# xr1)              pelvis term
+  + N12 xsec                                    posture term
+```
+
+**1. A fixed target, with feedback.** The grip target `PHAND` (each grip
+point on the bar axis, 0.22 m either side of center) never moves, so the
+grip task has no feedforward, only feedback: `xr1 = lam e1`, `lam = 20`.
+Whatever pushes a hand off the bar shows up in `e1` on the next 10 ms tick
+and is pulled back. Drift can't build up. It settles where `lam e1`
+cancels whatever is pushing.
+
+**2. The grip is solved first, with all 23 DOFs.** `J1# xr1` is the
+smallest motion that does the grip, and nothing competes with it. With
+small damping (`gamma = 0.02`), `J1 J1# ≈ I`, so this term delivers ≈ all
+of `xr1`.
+
+**3. The pelvis can only use grip-safe motions.** `N1 = I − J1# J1` maps
+any motion onto the part that doesn't move the hands (`J1 N1 ≈ 0`). The
+pelvis term starts with `N1`, so whatever the pelvis asks for, the hands
+barely move. When the pelvis target is out of reach, `(J2 N1)#` simply
+can't find a grip-safe way to get there, so the pelvis stops short (the
+damping `gamma2 = 0.05` keeps it from trying wildly).
+
+**4. Why `N1` appears twice (`N1 (J2 N1)#`, not just `(J2 N1)#`).** For a
+plain pseudo-inverse, the output of `(J2 N1)#` already lies in the grip's
+null space. Ours is weighted and damped: `A# = W (AW)ᵀ[…]⁻¹`. Its output
+is in the range of `W² N1ᵀ J2ᵀ`, and because `N1` isn't symmetric when
+`W ≠ I`, that range is not inside the null space of `J1`. The extra `N1`
+projects it back. Measured grip leak from the pelvis term (`|J1 · term|`):
+
+| Moment | With the leading `N1` | Without |
+|---|---|---|
+| Muscle-up, t = 4.5 s (dip) | 0.1 mm/s | 4.5 mm/s |
+| Too low (−1.0), holding | 0.6 mm/s | 235 mm/s |
+| Too high (+0.40), holding | 0.5 mm/s | 214 mm/s |
+
+Over a whole run, removing it gives 6–10 mm of hand error instead of
+0.3 mm (Section 17.4).
+
+**5. Posture goes through `N12`, the null space of all 16 rows.** So the
+posture task can't push the hands either. **But it leaks more than the
+pelvis term does**, because `N12` is built from a damped pseudo-inverse
+and has no extra `N1` in front:
+
+| Moment | Grip leak from the posture term | Resulting `|e1|` (≈ leak / lam) |
+|---|---|---|
+| Muscle-up, t = 4.5 s | 44 mm/s | 2.3 mm |
+| Too low (−1.0), holding | 7 mm/s | 0.35 mm |
+| Too high (+0.40), holding | 121 mm/s | 6.1 mm |
+
+That is, **the few-mm hand errors in the results tables come almost
+entirely from the posture term**, and the grip feedback `lam e1` holds them
+there. Tested, not applied: putting `N1` in front of the posture term too
+(`N1 N12 xsec`) drops the worst hand error to 0.1–0.2 mm in every test
+(muscle-up 1.7 → 0.1 mm, side ±0.40 6.2 → 0.2 mm, high +0.40 4.4 → 0.2 mm)
+with the same joint speeds. One cost: in `high 0.40` the joint-limit push
+then can't use grip directions, and the elbows end 0.009 rad past their
+limit instead of 0.
+
+**6. Bounded requests from the pelvis.** The pelvis error cap (0.10 m)
+limits `xr2` to at most `lam · 0.10 = 2 m/s` of feedback, and `gamma2`
+limits how hard `(J2 N1)#` can push near the straight-arm singularity.
+Since the leak in step 4 is proportional to the size of the pelvis
+motion, keeping that motion bounded keeps the leak small too.
+
+**What is *not* there:** there's no force, friction, or contact model.
+"Keeping the hands on the bar" means the IK keeps the grip-point error
+small. It doesn't show that a real grip would hold.
+
+**One-sentence version:** the grip is solved first with feedback toward a
+fixed point on the bar. Everything else (pelvis, posture) is projected
+into the grip's null space, so it can only use motions that leave the
+hands where they are. Any small leak from the damping is pulled back by the
+grip feedback on the next tick.
 
 ---
 
 ## 12. One IK step, line by line
 
-`G1.step(pd, vd, Rd, wd, qnom)`, `g1.py` lines 201–235:
+`G1.step(pd, vd, Rd, wd, qnom)` in `g1.py` (simplified):
 
 ```python
 lam = lam or self.lam                                  # 20, or 1/dt during Newton–Raphson
 (J1, e1, J2, e2) = self.tasks(pd, Rd)                  # fkin both arms, build 10 + 6 rows
 xr1 = lam * e1                                         # grip: bar still, so feedback only
 xr2 = np.concatenate((vd, wd)) + lam * self.cap(e2)    # pelvis: feedforward + capped feedback
-Jall = np.vstack((J1, J2))                             # 16x35
+Jall = np.vstack((J1, J2))                             # 16x23
 
 if self.priority:
-    J1inv = pinv(J1, self.W, self.gamma)               # 35x10, gamma = 0.02
-    N1    = np.eye(35) - J1inv @ J1                    # 35x35 grip null-space projector
-    qdot  = J1inv @ xr1                                # level 1
-    qdot += N1 @ pinv(J2 @ N1, self.W, self.gamma2) @ (xr2 - J2 @ qdot)   # level 2, gamma2 = 0.05
+    J1inv = pinv(J1, self.W, self.gamma)               # 23x10, gamma = 0.02
+    N1    = np.eye(NX) - J1inv @ J1                    # 23x23 grip null-space projector
+    x     = J1inv @ xr1                                # level 1
+    x    += N1 @ pinv(J2 @ N1, self.W, self.gamma2) @ (xr2 - J2 @ x)      # level 2, gamma2 = 0.05
 else:
-    qdot = pinv(Jall, self.W, self.gamma) @ np.concatenate((xr1, xr2))   # update 1
+    x = pinv(Jall, self.W, self.gamma) @ np.concatenate((xr1, xr2))      # update 1
 
 push = np.maximum(QLO + 0.15 - self.q, 0) - np.maximum(self.q - QHI + 0.15, 0)
-qsec = [0]*6 ++ ( lams * wpost * (qnom - q) + lamlim * push )            # 35
-qdot += (I - pinv(Jall) @ Jall) @ qsec                 # level 3
+(dq, push) = (qnom - q, lamlim * push)                                     # all 29 joints
+xsec = [0]*6 ++ ( lams * wpost * dq[IUP] + push[IUP] )                     # 23
+x   += (I - pinv(Jall) @ Jall) @ xsec                  # level 3
+
+qdot = [x[0:6], 29 joints]                             # 35: upper body from x,
+qdot[legs] = lams * dq[legs] + push[legs]              # legs straight from posture
 
 p += dt * v                                            # pelvis position
 R  = Rotn(w/|w|, |w| dt) @ R                           # exact rotation about w, stays orthonormal
@@ -533,14 +668,15 @@ q += dt * qdot[6:]                                     # the 29 joints
 
 | Quantity | Size |
 |---|---|
-| `J1` | 10×35 |
-| `J2` | 6×35 |
-| `J1inv` | 35×10 |
-| `N1` | 35×35, rank about 25 |
-| `J2 @ N1` | 6×35 |
-| `qdot` | 35 |
+| `J1` | 10×23 |
+| `J2` | 6×23 |
+| `J1inv` | 23×10 |
+| `N1` | 23×23, trace about 13 |
+| `J2 @ N1` | 6×23 |
+| `x` (solved) | 23 |
+| `qdot` (returned, published) | 35 |
 
-**`cap(e2)`** (line 195) limits the pelvis position error used for
+**`cap(e2)`** (`G1.cap`) limits the pelvis position error used for
 *feedback* to `emax` = 0.10 m. An impossible target then asks for at most
 `λ · 0.10` = 2 m/s of pelvis speed. Without the cap the request grows with
 the distance to the target. Below 10 cm, which covers the whole normal
@@ -582,7 +718,7 @@ dip, against a −1.047 limit. The push keeps them inside.
 
 ## 14. The starting pose: Newton–Raphson
 
-In the `G1.__init__` constructor (lines 152–162):
+In the `G1.__init__` constructor:
 
 1. Put the pelvis exactly at `HANG`.
 2. Set the legs to `qnom`, and the arms straight up: shoulder pitch −2.8,
@@ -603,7 +739,7 @@ elbows bend) is carried through the whole motion. Update 1 showed that a
 
 ## 15. The trajectory
 
-`muscleup.py`, lines 43–94. Only the pelvis gets a trajectory. A point is
+`muscleup.py`, `knots()` and `trajectory()`. Only the pelvis gets a trajectory. A point is
 `(x, y, z, pitch, hip, knee)`:
 
 | Waypoint | x | y | z (rel. bar) | pitch | hip | knee | Body |
@@ -620,6 +756,7 @@ elbows bend) is carried through the whole motion. Update 1 showed that a
 | muscle-up | HANG 0 → HANG 1 → PULL 3 → DIP 4.5 → SUPPORT 6 → SUPPORT 7.5 → DIP 9 → PULL 10.5 → HANG 12 |
 | `low` | HANG 0 → HANG 1 → LOW 3 → LOW 6 → HANG 8, where LOW is HANG with z = target |
 | `side` | HANG 0 → HANG 1 → PULL 3 → SIDE 5 → SIDE 8 → PULL 10 → HANG 12, where SIDE is PULL with y = target |
+| `high` | HANG 0 → HANG 1 → PULL 3 → DIP 4.5 → SUPPORT 6 → HIGH 8 → HIGH 11 → SUPPORT 13 → SUPPORT 13.5 → DIP 15 → PULL 16.5 → HANG 18, where HIGH is SUPPORT with z = target |
 
 **Splines.** Each segment is a cubic Hermite spline, `spline(t, T, p0, pf, v0, vf)`:
 
@@ -649,11 +786,98 @@ p(t) = a + b t + c t² + d t³,   with   p(0) = p0, ṗ(0) = v0, p(T) = pf, ṗ(
 `t % T_last` loops it. Each motion ends where it starts, so cycle 2 repeats
 cycle 1 exactly: we measured a 0.0000 rad joint difference.
 
+### 15.1 Yes: one spline per pair of body positions, step by step
+
+**What gets splined:** only the 6 numbers of the pelvis waypoint,
+`(x, y, z, pitch, hip, knee)`. All 6 are splined together: each segment is
+one cubic per number, with the same start and end times. **The joint angles
+are never splined.** At every tick the IK takes the splined pelvis pose and
+finds the joint angles that hold the hands on the bar while putting the
+pelvis there. The hip/knee numbers only set the posture target `qnom` for
+the legs.
+
+**The muscle-up, segment by segment** (a "segment" is one spline, from one
+knot to the next):
+
+```
+time:   0      1        3        4.5       6        7.5       9       10.5      12
+        HANG ─ HANG ──── PULL ──── DIP ──── SUPPORT ─ SUPPORT ── DIP ──── PULL ──── HANG
+        hold    pull up   transition  press    hold      lower     lower     lower
+             (1 spline)  (1 spline) (1 spline)        (1 spline)(1 spline)(1 spline)
+```
+
+So **from the bottom to the pull-up is one spline** (HANG → PULL, 1 → 3 s),
+**the transition over the bar is the next** (PULL → DIP, 3 → 4.5 s), and
+**the press to the top is the next** (DIP → SUPPORT, 4.5 → 6 s). The way
+down is the same three in reverse. A hold (HANG → HANG, SUPPORT → SUPPORT)
+is a "spline" from a point to itself with zero velocity at both ends, so it
+just sits there.
+
+**How `trajectory(t)` evaluates one tick** (`muscleup.py`, `trajectory`):
+
+1. `t = t % 12`: wrap time into the cycle.
+2. `k = next(k … if t <= T[k+1])`: find which segment `t` is in, e.g.
+   t = 2.0 → segment k = 1 (HANG at 1 s → PULL at 3 s).
+3. Get that segment's end velocities with `vel(k)` and `vel(k+1)`.
+4. `spline(t − T[k], T[k+1] − T[k], P[k], P[k+1], v0, vf)` returns the
+   position and velocity of all 6 numbers at that moment.
+5. Turn them into `pd, vd, Rd, wd, qnom` (table above).
+
+**The end velocities, i.e. why it doesn't stop at PULL or DIP.** HW5 P1(b)
+problem: if every segment started and ended at rest, the body would stop
+dead at PULL and again at DIP. So an interior knot gets the average velocity
+of its two neighbors (Catmull–Rom):
+
+```
+v(PULL) = (DIP − HANG) / (4.5 − 1.0)       z: (−0.15 − (−0.73)) / 3.5 = +0.166 m/s
+v(DIP)  = (SUPPORT − PULL) / (6.0 − 3.0)   z: (+0.12 − (−0.44)) / 3.0 = +0.187 m/s
+```
+
+HANG at 1 s and SUPPORT at 6 s border holds, so their velocity is 0. That's
+a real stop.
+
+**Worked example: z on the pull segment (HANG at 1 s → PULL at 3 s).**
+`p0 = −0.73`, `pf = −0.44`, `v0 = 0` (leaving a hold), `vf = +0.166`,
+`T = 2 s`. The cubic through those 4 conditions (HW5 P1 / `TrajectoryUtils`):
+
+```
+c = 3(pf − p0)/T² − vf/T − 2 v0/T  = 0.2175 − 0.0829 − 0 = +0.1346
+d = −2(pf − p0)/T³ + vf/T² + v0/T² = −0.0725 + 0.0414 + 0 = −0.0311
+z(τ) = −0.73 + 0·τ + 0.1346 τ² − 0.0311 τ³        τ = t − 1 s
+```
+
+Check: z(2) = −0.73 + 0.538 − 0.249 = −0.440 ✓ (PULL).
+
+**What the pelvis actually does in the first half** (from `trajectory()`):
+
+| t (s) | Segment | x | z (rel. bar) | ż (m/s) |
+|---|---|---|---|---|
+| 0.0 | hold | −0.030 | −0.730 | 0 |
+| 1.0 | hold ends | −0.030 | −0.730 | 0 |
+| 1.5 | pull | −0.040 | −0.700 | +0.111 |
+| 2.0 | pull | −0.064 | −0.626 | +0.176 |
+| 2.5 | pull | −0.097 | −0.532 | +0.194 |
+| 3.0 | **PULL** (passes through) | −0.130 | −0.440 | +0.166 |
+| 3.75 | transition | −0.202 | −0.299 | +0.202 |
+| 4.5 | **DIP** (passes through) | −0.250 | −0.150 | +0.187 |
+| 5.25 | press | −0.184 | +0.020 | +0.223 |
+| 6.0 | **SUPPORT** (stops) | −0.120 | +0.120 | 0 |
+
+The body never stops between 1 s and 6 s. It slows slightly at each pass
+point (ż 0.194 → 0.166 → 0.202), because the Catmull–Rom average is a bit
+lower than the speed mid-segment. x goes back (−0.03 → −0.25) and then
+forward (→ −0.12): the body swings behind the bar to get the chest over it,
+then comes forward on top.
+
+**Smoothness:** position and velocity match at every knot (each pair of
+neighboring segments shares the knot's velocity), so the motion is C¹, as
+HW6 P4 asks. Acceleration jumps at the knots, which a cubic can't avoid.
+
 ---
 
 ## 16. The ROS node: one 10 ms tick
 
-`MuscleUpNode` (`muscleup.py`, lines 97–160).
+`MuscleUpNode` (`muscleup.py`).
 
 **Startup:**
 
@@ -702,7 +926,7 @@ loses rank, and its σ_min goes to 0.
 
 The hands are locked to the bar (level 1). The question is whether a
 grip-safe motion can still move the pelvis, so we look at the singular values
-of `J2 N1` (6×35):
+of `J2 N1` (6×23; dropping the legs' zero columns doesn't change these):
 
 | Pose | σ of `J2 N1` (largest → smallest) |
 |---|---|
@@ -805,18 +1029,17 @@ G1?), collisions with the bar, and finger contact.
 Each of these is about a minute out loud. Say the bold sentence first.
 
 **"Walk us through your DOFs."**
-**35 in the IK: 6 for the floating pelvis and 29 joints.** The 29 are 12 legs,
-3 waist, and 7 per arm; the 14 finger joints are fixed angles, not in the IK.
-We specify 16 rows (5 per hand plus 6 for the pelvis), so there are 19 spare.
-The legs appear in no task Jacobian, so they're decoupled and only follow the
-posture task. The DOFs that matter are 23 (pelvis, waist, arms), so the real
+**35 total, 23 in the IK: 6 for the floating pelvis, 3 waist, and 7 per arm.**
+The other 12 are the legs. They appear in no task Jacobian, so we don't solve
+for them; they just follow their posture directly. The 14 finger joints are
+fixed angles. We specify 16 rows (5 per hand plus 6 for the pelvis), so the
 redundancy is 7: 3 in the waist and 2 per arm (elbow swivel and roll about
 the bar).
 
 **"Walk us through how one hand is constrained."**
 **3 position constraints and 2 orientation constraints; roll about the bar is
 free.** We get the palm pose and Jacobian from our HW5 chain, shift to the grip
-point with `Jv − [r]× Jw`, and add the pelvis columns to get a 6×35 world
+point with `Jv − [r]× Jw`, and add the pelvis columns to get a 6×23 world
 Jacobian. The first three rows and `PHAND − p` give the position task. For
 orientation we take the hand axis `a` that should lie along the bar. `a × ŷ` is
 the small rotation that would align it. We keep only its x and z components
@@ -877,11 +1100,11 @@ branch.
 **DOFs**
 
 1. *How many DOFs?* 35 = 6 floating + 29 actuated (12 legs, 3 waist, 14 arms).
-   The fingers (14) aren't in the IK.
-2. *How many do you specify?* 16 (10 grip + 6 pelvis). 19 are left over.
-3. *Are they all needed?* The 12 legs aren't. They're decoupled: zero columns
-   in every task, so the IK just runs their posture term. The 23 that matter
-   are the pelvis, waist, and arms. Locking the waist made the shoulder rolls
+   The IK solves for 23 (no legs). The fingers (14) aren't in the IK.
+2. *How many do you specify?* 16 (10 grip + 6 pelvis). 7 are left over.
+3. *Are they all needed?* The 12 legs aren't. They're decoupled (zero columns
+   in every task), so they're out of the solve and follow their posture
+   directly. The 23 that matter are the pelvis, waist, and arms. Locking the waist made the shoulder rolls
    hit their limits.
 4. *Why does the pelvis need DOFs if it isn't actuated?* Because it moves.
    The hands are fixed, so moving the pelvis is how the body moves. We
@@ -954,10 +1177,11 @@ branch.
 
 | Symbol | Value | Meaning | Code |
 |---|---|---|---|
-| q̇ | 35 | `[v, ω, 29 joints]` | `qdot` |
-| J1, e1 | 10×35, 10 | grip task | `tasks()` → `Jgrip, egrip` |
-| J2, e2 | 6×35, 6 | pelvis task `[I 0]` | `tasks()` → `Jpel, epel` |
-| N1 | 35×35 | grip null-space projector | `step()`, line 215 |
+| x | 23 | `[v, ω, 17 upper-body joints]`, what the IK solves | `x` in `step()` |
+| q̇ | 35 | `[v, ω, 29 joints]`, returned and published | `qdot` |
+| J1, e1 | 10×23, 10 | grip task | `tasks()` → `Jgrip, egrip` |
+| J2, e2 | 6×23, 6 | pelvis task `[I 0]` | `tasks()` → `Jpel, epel` |
+| N1 | 23×23 | grip null-space projector | `step()` |
 | λ | 20 /s | task feedback gain | `self.lam` |
 | λ_s | 5 /s | posture gain | `self.lams` |
 | λ_lim | 50 /s | joint-limit push gain (0.15 rad band) | `self.lamlim` |
@@ -966,7 +1190,7 @@ branch.
 | e_max | 0.10 m | pelvis feedback error cap | `self.emax` |
 | W | 1; waist 0.15 | joint weights (columns) | `self.W` |
 | dt | 0.01 s | step / timer period | `self.dt` |
-| `GRIP` | (0.062, ∓0.038, 0) | palm → grip point | `g1.py`, line 89 |
-| `GRIPAXIS` | −z (left), +z (right) | palm axis along the bar | line 90 |
-| `PERP` | `[[1,0,0],[0,0,1]]` | keeps the x, z rows | line 91 |
-| `PHAND` | bar ± 0.22 ŷ | hand spots | line 82 |
+| `GRIP` | (0.062, ∓0.038, 0) | palm → grip point | `g1.py` |
+| `GRIPAXIS` | −z (left), +z (right) | palm axis along the bar | `g1.py` |
+| `PERP` | `[[1,0,0],[0,0,1]]` | keeps the x, z rows | `g1.py` |
+| `PHAND` | bar ± 0.22 ŷ | hand spots | `g1.py` |
