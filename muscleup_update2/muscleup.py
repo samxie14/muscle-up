@@ -13,13 +13,17 @@
       motion:=side  target:=0.40    pull up, then ask the pelvis to slide
                                     y = target along the bar (+ left, - right)
       priority:=false               update 1's equal-weight IK, to compare
+      limits:=false                 no joint-limit push (joints can pass limits)
+      damping:=false                no damping (gamma = gamma2 = 0)
 
    Node:        /muscleup
-   Parameters:  motion, target, priority
+   Parameters:  motion, target, priority, limits, damping
    Publish:     /joint_states                 sensor_msgs/JointState
                 /pose                         geometry_msgs/PoseStamped
                 /twist                        geometry_msgs/TwistStamped
                 /visualization_marker_array   visualization_msgs/MarkerArray
+                                              (the bar, plus a red sphere and label
+                                              on any joint past its limit)
    Broadcast:   'world' -> 'pelvis'           geometry_msgs/TransformStamped
 '''
 
@@ -31,7 +35,7 @@ from rclpy.node                 import Node
 from rclpy.task                 import Future
 from tf2_ros                    import TransformBroadcaster
 from geometry_msgs.msg          import PoseStamped, TwistStamped
-from geometry_msgs.msg          import TransformStamped, Vector3
+from geometry_msgs.msg          import TransformStamped, Vector3, Pose, Point
 from sensor_msgs.msg            import JointState
 from std_msgs.msg               import Header, ColorRGBA
 from visualization_msgs.msg     import Marker, MarkerArray
@@ -109,6 +113,8 @@ class MuscleUpNode(Node):
         self.motion = self.declare_parameter('motion', 'muscleup').value
         self.target = self.declare_parameter('target', 0.0).value
         self.prio   = self.declare_parameter('priority', True).value
+        limits      = self.declare_parameter('limits', True).value
+        damping     = self.declare_parameter('damping', True).value
 
         # The two kinematic chains (pelvis to each palm), and the IK,
         # which solves for the hanging start.
@@ -117,6 +123,12 @@ class MuscleUpNode(Node):
         (pd, _, Rd, _, qnom) = trajectory(0.0, self.motion, self.target)
         self.dt = 0.01
         self.g1 = G1(chains, pd, Rd, qnom, priority=self.prio, dt=self.dt)
+
+        # Test switches, applied after the start pose is found.
+        if not limits:
+            self.g1.lamlim = 0.0                    # no joint-limit push
+        if not damping:
+            (self.g1.gamma, self.g1.gamma2) = (0.0, 0.0)
 
         # Publishers, the TF broadcaster, and the bar marker.
         self.pubjoint  = self.create_publisher(JointState, '/joint_states', 10)
@@ -130,6 +142,10 @@ class MuscleUpNode(Node):
                           color=ColorRGBA(r=0.8, g=0.8, b=0.85, a=1.0))
         self.bar.header.frame_id = 'world'
 
+        # The link each joint moves (for the past-the-limit markers).
+        self.links = {n: 'torso_link' if n == 'waist_pitch_joint'
+                      else n.replace('_joint', '_link') for n in JOINTS}
+
         # Wait for RVIZ, then run at 100Hz.
         self.get_logger().info("Waiting for a /joint_states subscriber...")
         while(not self.count_subscribers('/joint_states')):
@@ -137,8 +153,9 @@ class MuscleUpNode(Node):
         self.t     = -self.dt
         self.now   = self.get_clock().now()
         self.timer = self.create_timer(self.dt, self.update)
-        self.get_logger().info("Running '%s', target %.2f, %s" % (self.motion,
-            self.target, 'grip first' if self.prio else 'equal weights'))
+        self.get_logger().info("Running '%s', target %.2f, %s, limit push %s, damping %s" % (
+            self.motion, self.target, 'grip first' if self.prio else 'equal weights',
+            'on' if limits else 'OFF', 'on' if damping else 'OFF'))
 
     def shutdown(self):
         self.timer.destroy()
@@ -165,7 +182,33 @@ class MuscleUpNode(Node):
         self.pubpose.publish(PoseStamped(header=header, pose=Pose_from_Rp(Rd, pd)))
         self.pubtwist.publish(TwistStamped(header=header, twist=Twist_from_vw(vd, wd)))
         self.bar.header.stamp = header.stamp
-        self.pubmarker.publish(MarkerArray(markers=[self.bar]))
+        clear = Marker(header=header, action=Marker.DELETEALL)     # first: wipes the display,
+        self.pubmarker.publish(MarkerArray(                       # then re-add the bar + limits
+            markers=[clear, self.bar] + self.limitmarkers(header)))
+
+    # A red sphere and a label on every joint that is past its URDF limit
+    # (RViz itself never checks limits).  The DELETEALL in update() clears
+    # them every tick, so they disappear once the joint is back inside.
+    def limitmarkers(self, header):
+        markers = []
+        over    = np.maximum(QLO - self.g1.q, self.g1.q - QHI)
+        bad     = np.where(over > 0)[0]
+        for i in bad:
+            h = Header(stamp=header.stamp, frame_id=self.links[JOINTS[i]])
+            markers.append(Marker(header=h, ns='limits', id=2*int(i),
+                type=Marker.SPHERE, action=Marker.ADD,
+                scale=Vector3(x=0.07, y=0.07, z=0.07),
+                color=ColorRGBA(r=1.0, g=0.0, b=0.0, a=0.8)))
+            markers.append(Marker(header=h, ns='limits', id=2*int(i)+1,
+                type=Marker.TEXT_VIEW_FACING, action=Marker.ADD,
+                pose=Pose(position=Point(z=0.08)), scale=Vector3(z=0.04),
+                color=ColorRGBA(r=1.0, g=0.2, b=0.2, a=1.0),
+                text='%s +%.3f' % (JOINTS[i].replace('_joint', ''), over[i])))
+        if len(bad):
+            self.get_logger().warn('t = %.2f: past limit: %s' % (self.t, ', '.join(
+                '%s %.3f rad' % (JOINTS[i], over[i]) for i in bad)),
+                throttle_duration_sec=1.0)
+        return markers
 
 
 def main(args=None):

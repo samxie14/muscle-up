@@ -8,6 +8,7 @@
       python3 report/check2.py side  0.40           too far left (- = right)
       python3 report/check2.py low  -1.0 --equal    update 1's equal weights
       python3 report/check2.py low  -1.0 --gamma 0  no damping (grip and pelvis)
+      python3 report/check2.py --nolimits           no joint-limit push
 '''
 
 import os, sys
@@ -40,13 +41,15 @@ def chain(tip):
     return c
 
 
-def run(motion='muscleup', target=0.0, priority=True, gamma=None, quiet=False):
+def run(motion='muscleup', target=0.0, priority=True, gamma=None, limits=True, quiet=False):
     '''Run two cycles; return the worst values.'''
     traj = lambda t: trajectory(t, motion, target)
     (pd, _, Rd, _, qnom) = traj(0.0)
     g1 = G1({s: chain(PALM[s]) for s in SIDES}, pd, Rd, qnom, priority=priority)
     if gamma is not None:                       # override both dampings
         (g1.gamma, g1.gamma2) = (gamma, gamma)
+    if not limits:                              # no joint-limit push
+        g1.lamlim = 0.0
     period = knots(motion, target)[-1][1]
     steps  = round(period / g1.dt)
 
@@ -98,4 +101,4 @@ if __name__ == "__main__":
     if '--gamma' in sys.argv:
         args.remove(sys.argv[sys.argv.index('--gamma') + 1])
     run(args[0] if args else 'muscleup', float(args[1]) if len(args) > 1 else 0.0,
-        priority='--equal' not in sys.argv, gamma=gamma)
+        priority='--equal' not in sys.argv, gamma=gamma, limits='--nolimits' not in sys.argv)

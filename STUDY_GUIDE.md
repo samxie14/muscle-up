@@ -265,9 +265,48 @@ v_grip = v_palm + ω × r = Jv q̇ + (Jw q̇) × r = Jv q̇ − r × (Jw q̇) = 
 So `Jv_grip = Jv − crossmat(r) @ Jw`. This is in `G1.hand()`, `g1.py`. The
 angular Jacobian doesn't change, because the whole hand rotates together.
 
-The finger angles were chosen so each finger segment is tangent to a 1.6 cm
-bar centered at the grip point. They're published as constants and never
-solved for.
+### 6.1 The fingers: fixed, never solved for
+
+**What we do:** the 14 Dex3 finger joints are **not DOFs in the IK**. They're
+constants (`FINGERS` in `g1.py`) published in every `/joint_states`
+message next to the 29 body joints. Nothing solves for them at run time.
+
+**Why publish them at all:** `robot_state_publisher` only computes a link's
+TF if it gets that joint's angle. Without the finger angles, the fingers
+would have no transform and wouldn't draw.
+
+**Where the angles came from:** they were chosen in update 1 so the
+fingers close around a 1.6 cm bar centered on the grip point. The
+derivation isn't recorded. Checking it against the URDF (left hand, palm
+frame; the bar axis passes through `GRIP` along `GRIPAXIS`):
+
+| Finger joint | Distance from the bar axis |
+|---|---|
+| index_0, middle_0 (base) | 42.6 mm |
+| thumb_0 (base) | 52.7 mm |
+| thumb_1 | 43.3 mm |
+| **index_1, middle_1, thumb_2 (last joints)** | **30.0, 30.0, 29.8 mm** |
+
+All three last segments sit at the same 30 mm from the bar axis, which
+is what a deliberate wrap would give. That's 16 mm of bar plus about 14 mm,
+roughly half a finger's thickness. Index and middle sit at ±28.5 mm along
+the bar.
+
+**How the hand can still roll about the bar with fixed fingers:**
+
+1. The grip point `GRIP` is placed **on the bar's center line**, not on its
+   surface.
+2. The grip task pins that point to the bar axis (3 rows) and keeps the
+   palm's `GRIPAXIS` parallel to the bar (2 rows). The one motion left is
+   rotation about the line through the grip point along the bar, which **is
+   the bar's axis**.
+3. The fingers are rigid relative to the palm (fixed angles), so they turn
+   with the hand about that axis.
+4. A bar is a cylinder, so rotating about its own axis doesn't change it.
+   Fingers that wrap the bar at one roll angle wrap it at every roll angle.
+
+So the roll freedom comes entirely from the IK (the dropped ω_y row, §9).
+The fingers don't need to move for it; they ride along.
 
 ---
 
@@ -629,6 +668,79 @@ fixed point on the bar. Everything else (pelvis, posture) is projected
 into the grip's null space, so it can only use motions that leave the
 hands where they are. Any small leak from the damping is pulled back by the
 grip feedback on the next tick.
+
+### 11.5 What if the priorities were swapped (pelvis first, grip second)?
+
+Measured (one cycle, real G1 model, same start pose):
+
+| Motion | Grip first: hand off bar / pelvis off target | Pelvis first: hand off bar / pelvis off target |
+|---|---|---|
+| Muscle-up | 1.7 mm / 5.8 mm | 3.0 mm / 1.9 mm |
+| Too low (−1.0) | 0.3 mm / 220 mm | **214 mm** / 0.6 mm |
+| Too high (+0.40) | 4.4 mm / 181 mm | **137 mm** / 29 mm |
+| Side (+0.40) | 6.2 mm / 69 mm | **70 mm** / 6.6 mm |
+
+**When everything is reachable** (the muscle-up), the order barely matters.
+Both tasks can be met, so there's nothing to trade.
+
+**When the pelvis target is out of reach,** whichever task is first wins.
+With the pelvis first, the body goes exactly where the spline says and the
+hands leave the bar by 7–21 cm. That's physically impossible: the robot
+would be falling. That's why the grip has to be first.
+
+### 11.6 Could we skip the IK and set joint angles by hand?
+
+That's the HW5 P1 / HW3 approach: pick joint angles at each keyframe (by
+trial and error, e.g. with the `joint_state_publisher_gui` sliders) and
+spline between them in joint space. Two problems.
+
+**Problem 1: the pelvis floats.** Joint angles only give the body's shape,
+not where it hangs. You'd have to place the pelvis yourself each tick so
+the hands land on the bar: run the chain from the left grip point back to
+the pelvis (pick the hand's roll angle φ about the bar, too):
+
+```python
+RBASE = Rotx(pi/2)                           # palm axis GRIPAXIS (−z) turned onto +y
+
+def place_pelvis(q, phi):
+    (p, R, _, _) = chains['left'].fkin(q[idx['left']])   # palm in the pelvis frame
+    Rhand  = Roty(phi) @ RBASE                # hand: axis along the bar, rolled by phi
+    Rpel   = Rhand @ R.T                      # so the pelvis must be rotated by this
+    ppel   = PHAND['left'] - Rpel @ (p + R @ GRIP['left'])   # and sit here
+    return (ppel, Rpel)
+
+# every tick: spline the 17 upper-body joints and phi between keyframes,
+# then place the pelvis and publish
+(qd, _)        = spline(t - T[k], T[k+1] - T[k], Q[k], Q[k+1], V[k], V[k+1])
+(p_pel, R_pel) = place_pelvis(qd, phi)
+```
+
+The left hand is then exactly on the bar by construction. The right hand
+is only on the bar if the joint angles happen to agree with it.
+
+**Problem 2: joint-space interpolation breaks the "both hands on one bar"
+constraint between keyframes.** It's the same reason HW5 P3's joint-spline
+return leg didn't follow the straight-line tip path. Tested with the best
+possible keyframes (the IK's own joint angles at each of the 9 knot times):
+
+| Keyframes | Right hand off the bar (worst) | Pelvis off the planned path (worst) |
+|---|---|---|
+| Exact (from the IK) | **77 mm** | 61 mm |
+| Rounded to 0.01 rad (very careful hand-tuning) | 76 mm | 61 mm |
+| Rounded to 0.05 rad (slider-level tuning) | 73 mm | 76 mm |
+| Rounded to 0.1 rad | 84 mm | 71 mm |
+
+At the keyframes themselves the right hand is within 0.2–3.3 mm. In
+between, the interpolated joints tilt the hand's axis in the pelvis frame.
+Forcing the left hand to align then rolls or yaws the pelvis, and the right
+hand swings off. Even perfect keyframes give about 8 cm.
+
+**So:** you could hand-tune poses until each *keyframe* looks right. You
+can't make the *motion between them* keep both hands on the bar without
+something that enforces the constraint every tick, which is what the IK
+does. Workarounds would be very many keyframes (approaching the IK's 100
+per second) or solving the IK at the keyframes anyway.
+
 
 ---
 

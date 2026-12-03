@@ -39,6 +39,8 @@ ros2 launch muscleup_update1 muscleup.launch.py motion:=high target:=0.40  # far
 ros2 launch muscleup_update1 muscleup.launch.py motion:=side target:=0.40  # far too far left
 ros2 launch muscleup_update1 muscleup.launch.py motion:=side target:=-0.40 # far too far right
 ros2 launch muscleup_update1 muscleup.launch.py motion:=low target:=-1.0 priority:=false  # update 1's equal weights
+ros2 launch muscleup_update1 muscleup.launch.py limits:=false            # no joint-limit push (see 5.6)
+ros2 launch muscleup_update1 muscleup.launch.py motion:=low target:=-1.0 damping:=false  # no damping (see 5.6)
 ros2 launch muscleup_update1 muscleup.launch.py view:=muscleup.rviz      # front view instead of side
 ros2 launch muscleup_update1 typewriter.launch.py                        # update 1, unchanged
 ```
@@ -54,6 +56,7 @@ python3 report/check2.py side  0.40           # pelvis target 0.40 m toward the 
 python3 report/check2.py side -0.40           # ... toward the right hand
 python3 report/check2.py low  -1.0 --equal    # update 1's equal weights, for comparison
 python3 report/check2.py low  -1.0 --gamma 0  # no damping
+python3 report/check2.py --nolimits           # no joint-limit push
 ```
 
 ## 2. Files
@@ -249,6 +252,55 @@ It is not applied in the code. The full step-by-step breakdown is in
 kinematics only: no forces, friction, torques, dynamics, or collision
 checks. So it can't tell whether the real robot's grip would hold.
 
+### 5.6 Switching off the safety pieces: what goes wrong
+
+Two launch switches turn off the pieces that hide bad behavior, so you
+can see it in RViz. `check2.py` has the same switches (`--nolimits`,
+`--gamma 0`).
+
+**Seeing a limit violation in RViz.** RViz and `robot_state_publisher`
+never check joint limits; they draw whatever angle is published. So the node
+checks every tick (`q` against the URDF limits in `LIMITS`). Any joint past
+its limit gets a **red sphere and a label** (e.g. `left_shoulder_roll +0.009`)
+on the link it moves, published on `/visualization_marker_array`. The node
+also prints a warning (at most once a second) listing each joint and how far
+past it is. The markers disappear as soon as the joint is back inside.
+Other ways to check, from class: `ros2 run rqt_plot rqt_plot` on
+`/joint_states/position[i]` live, or record a bag and plot with
+`ros2 run utils plotjoints` (Runtime Tips §4).
+
+**`limits:=false`: no joint-limit push.** The push isn't from class (6.3).
+The class version is HW7 P2(c)'s "drive each joint toward the center of its
+range". Without the push:
+
+| Motion | Push on: worst past a limit / speed | Push off: worst past a limit / speed |
+|---|---|---|
+| Muscle-up | none / 1.5 rad/s | **3.21 rad** (shoulder yaw and pitch, both arms) / 4.0 rad/s |
+| Too low (−1.0) | none / 2.1 rad/s | 0.23 rad (shoulder pitch) / 2.1 rad/s |
+| Too high (+0.40) | 0.000 rad / 2.2 rad/s | **3.22 rad** (shoulder yaw and pitch) / 3.5 rad/s |
+| Side (+0.40) | 0.009 rad / 3.0 rad/s | **4.51 rad** (left shoulder roll), 2.9 rad (left elbow) / 7.1 rad/s; the loop stops repeating (0.57 rad) |
+
+**What this shows:** even the normal muscle-up only stays inside the joint
+limits because of the push. The shoulders and elbows aren't in the posture
+task (`wpost = 0`), so nothing else controls the arm's spare motions (the
+elbow swivel, and the roll about the bar). The IK lets them drift up to
+180° past a limit. The hands stay on the bar the whole time (≤ 7.7 mm),
+so the grip task is not what goes wrong.
+
+Tested, not applied: replacing the push with HW7 P2(c)'s centering on
+the shoulders and elbows (gain 1) cuts the overshoot to about 0.22 rad,
+but doesn't remove it.
+
+**`damping:=false`: γ = γ2 = 0.** This is the singularity behavior from
+HW7 P3(a):
+
+| Motion | Hand off the bar | Fastest joint | Past a limit |
+|---|---|---|---|
+| Muscle-up | 0.1 mm | 1.5 rad/s | none (no singularity, so no effect) |
+| Too low (−1.0) | **758 mm** | **610 rad/s** | 7.6 rad; the loop doesn't repeat |
+| Too high (+0.40) | 276 mm | 128 rad/s | 0.53 rad |
+| Side (+0.40) | 86 mm | 55 rad/s | 0.17 rad |
+
 ## 6. Where each method comes from (checked against the class refs)
 
 Every piece of update 2 was checked against the class material:
@@ -299,7 +351,7 @@ class material.
 | Pseudo-inverse for a redundant robot | ✅ | HW7 P2(a); `np.linalg.pinv` in `ROS Runtime Tips.pdf` §5.9. |
 | Secondary task in the null space `(I − J#J) q̇_sec` | ✅ | HW7 P2(c)–(d), HW7 P3(c). |
 | Posture pull `λ_s (q_nom − q)`, speed proportional to distance | ✅ | HW7 P2(c) (center of joint range), HW7 P3(c) (elbow to −90°). |
-| Joint-limit push, only within 0.15 rad of a limit | 🔶 | HW7 P2(c)'s "stay in range" secondary task. **Beyond class:** one-sided, with a margin. |
+| Joint-limit push, only within 0.15 rad of a limit (gain 50) | 🔶 | HW7 P2(c)'s "stay in range" secondary task. **Beyond class:** one-sided, with a margin, and HW7 P2(c) says "you will not enforce the limits". It does real work: without it even the normal muscle-up goes 3.2 rad past the shoulder limits (5.6). |
 | Custom task rows: 2 of 3 rotation rows (`PERP`), error `a × ŷ` | 🔶 | Dropping rows: HW5 P2–P3 (translation only). Adding a hand-made row: HW7 P2(b). `a × ŷ` is the one-axis version of `eR = ½ Σ R[:,i] × Rd[:,i]`. **Beyond class:** keeping a partial orientation task. |
 | Equal-weight stack of all 16 rows (update 1, kept as `priority:=false`) | ✅ | HW7 P2(b) (one solve with an added row). |
 | **Strict task priority** `J1# xr1 + N1 (J2 N1)# (xr2 − J2 J1# xr1)` | ❌ | In class the null space only takes a joint velocity `q̇_sec` (HW7). **Projecting a second *task*, with its own Jacobian, into the first task's null space is not in the class material.** It's the next step of the HW7 idea. (HW7 P2(d) says "as we are starting to discuss in class", so it may have been in lecture.) |
@@ -347,7 +399,7 @@ what you should be able to redo yourself.
 | Item | How it was produced | What to be able to do yourself |
 |---|---|---|
 | **Waypoint velocities** (e.g. v(PULL) = +0.166 m/s in z) | **Not solved by hand.** `trajectory()` computes them every tick from `(P[k+1] − P[k−1]) / (T[k+1] − T[k−1])`. | The HW5 P1(b) skill: compute one by hand and explain why it gives C¹. The worked example in `STUDY_GUIDE.md` §15.1 (v(PULL), v(DIP), the cubic's coefficients for the pull) **was computed by Claude**. Re-derive it yourself. If you switch to the class rule (`goto` midpoint, §6.2), derive the 1.5× factor too. |
-| **`GRIP` offset** `(0.062, ∓0.038, 0)` and **`FINGERS` angles** | Hard-coded in update 1 (first commit, `samxie14`). **No derivation is recorded** in the repo. | How they were found: where the bar sits in the palm frame, and the finger angles that wrap each segment tangent to a 1.6 cm bar. If you can't reproduce this, write it down or ask whoever chose them. |
+| **`GRIP` offset** `(0.062, ∓0.038, 0)` and **`FINGERS` angles** | Hard-coded in update 1 (first commit, `samxie14`). **No derivation is recorded** in the repo. Checked by Claude from the URDF: with these angles, the last joint of each finger (index, middle, thumb) is 30 mm from the bar axis, which is consistent with a deliberate wrap (see `STUDY_GUIDE.md` §6.1). | How they were found: where the bar sits in the palm frame, and the finger angles that wrap each segment tangent to a 1.6 cm bar. If you can't reproduce this, write it down or ask whoever chose them. |
 | **`GRIPAXIS` signs** (−z left, +z right) | Read off the mirrored palm frames in the URDF. Not written down as a derivation. | Show from the URDF (or RViz TF) which palm axis points along +ŷ for each hand. |
 | **Waypoints** `HANG`, `PULL`, `DIP`, `SUPPORT` | Design choices, tuned and checked with `check2.py`. Not derived. | Say why each value was chosen. For example, HANG z = −0.73 is just short of full arm extension (−0.78). |
 | **Gains and weights** (`lams` 5, `lamlim` 50, γ 0.02 / γ2 0.05, waist `W` 0.15, cap 0.10 m) | Tuned by running. λ = 20 is the class value. | How each was tuned: the HW6 P2 / HW7 P2(d) approach (too small vs too big, keep doubling). |

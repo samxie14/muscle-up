@@ -5,6 +5,8 @@
    ros2 launch muscleup_update1 muscleup.launch.py motion:=high target:=0.40
    ros2 launch muscleup_update1 muscleup.launch.py motion:=side target:=0.40
    ros2 launch muscleup_update1 muscleup.launch.py motion:=low  target:=-1.0 priority:=false
+   ros2 launch muscleup_update1 muscleup.launch.py limits:=false     (no joint-limit push)
+   ros2 launch muscleup_update1 muscleup.launch.py damping:=false    (no damping)
 
 This starts
   1) RVIZ, ready to view the robot and bar
@@ -34,6 +36,10 @@ def generate_launch_description():
                                    description='low/high: pelvis z (m); side: pelvis y (m)')
     priority = DeclareLaunchArgument('priority', default_value='true',
                                    description='false = update 1 equal weights')
+    limits = DeclareLaunchArgument('limits', default_value='true',
+                                   description='false = no joint-limit push')
+    damping = DeclareLaunchArgument('damping', default_value='true',
+                                   description='false = no damping (gamma = 0)')
     view = DeclareLaunchArgument('view', default_value='muscleup_side.rviz',
                                  description='RViz config in rviz/ (muscleup.rviz = front)')
 
@@ -61,12 +67,18 @@ def generate_launch_description():
                        'target': ParameterValue(LaunchConfiguration('target'),
                                                 value_type=float),
                        'priority': ParameterValue(LaunchConfiguration('priority'),
-                                                  value_type=bool)}])
+                                                  value_type=bool),
+                       'limits': ParameterValue(LaunchConfiguration('limits'),
+                                                value_type=bool),
+                       'damping': ParameterValue(LaunchConfiguration('damping'),
+                                                 value_type=bool)}])
 
     return LaunchDescription([
         motion,
         target,
         priority,
+        limits,
+        damping,
         view,
         node_robot_state_publisher,
         node_rviz,
