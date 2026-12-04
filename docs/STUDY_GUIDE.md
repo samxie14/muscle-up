@@ -7,10 +7,10 @@ part of it on the spot.
   grip, the pseudo-inverse, task priority, the trajectory. The final version
   is built on all of it. (Update 2's code is now in `archive/`; its numbers
   came from `archive/report/check2.py`.)
-* **Part II (sections 22–33)** is the final version in `muscleup_final/`: what
+* **Part II (sections 22–33)** is the final version in `muscleup/`: what
   was wrong with update 2's muscle-up, what changed, every test case, and
   prepared answers to the instructor's questions. Its numbers come from
-  `python3 -m muscleup_final.run ...` (bottom of `commands.md`).
+  `python3 -m muscleup.run ...` (bottom of `commands.md`).
 
 **Contents**
 
@@ -1334,13 +1334,13 @@ branch.
 ---
 ---
 
-# Part II: The Final Version (`muscleup_final/`)
+# Part II: The Final Version (`muscleup/`)
 
 Everything here uses only what we did in class: our HW5 `KinematicChain`,
 the weighted, damped pseudo-inverse, a primary task with extra rows (HW7
 P2b), secondary tasks in the null space (HW7 P2c joint centering, HW7 P3c
 "keep the elbow bent"), and `goto`/`spline` keyframes. The ROS package is
-now called `muscleup_final`. Updates 1 and 2 are in `archive/`.
+now called `muscleup`. Updates 1 and 2 are in `archive/`.
 
 ## 22. What changed, in one table
 
@@ -1364,7 +1364,7 @@ grip-before-torso priority, the keyframe splines, the 100 Hz node.
 
 Everything is in [`commands.md`](commands.md): one `ros2 launch` per case
 (`case:=extend_low`, `case:=asym`, ...), and at the bottom the offline
-version that prints numbers (`python3 -m muscleup_final.run CASE`).
+version that prints numbers (`python3 -m muscleup.run CASE`).
 
 The offline check prints, for one loop of the case:
 
@@ -1401,7 +1401,7 @@ The offline check prints, for one loop of the case:
 
 ## 25. The final IK
 
-`muscleup_final/ik.py`, `G1.step()`. Same structure as update 2:
+`muscleup/ik.py`, `G1.step()`. Same structure as update 2:
 
 ```
 qdot = J1# xr1  +  N1 (J2 N1)# (xr2 - J2 J1# xr1)  +  N12 qsdot
@@ -1592,7 +1592,7 @@ grip and lowering the torso both make that arm's needed reach longer.
 
 `case:=reach`: the right grip rises while the pelvis is commanded to stay
 low and centered. Compare the modes
-(`python3 -m muscleup_final.run compare reach dz=0.10`):
+(`python3 -m muscleup.run compare reach dz=0.10`):
 
 | Mode | Prescribed | Torso error | What the free components did |
 |---|---|---|---|

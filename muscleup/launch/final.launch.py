@@ -1,15 +1,14 @@
-"""Launch the final G1 muscle-up project: any test case, live in RViz.
+"""Launch the final G1 muscle-up
 
-   ros2 launch muscleup_final final.launch.py                       the muscle-up (+ height sliders)
-   ros2 launch muscleup_final final.launch.py case:=extend_low      straight arms, bottom
-   ros2 launch muscleup_final final.launch.py case:=asym view:=muscleup.rviz
+   ros2 launch muscleup final.launch.py
+   ros2 launch muscleup final.launch.py case:=extend_low
+   ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz
 
-   (every case and option: commands.md)
+This should start
+  1) RVIZ, ready to view the robot
+  2) The robot_state_publisher to broadcast the robot model
+  3) The final node to run the test case
 
-This starts
-  1) RVIZ (side view by default; view:=muscleup.rviz for the front view)
-  2) The robot_state_publisher to broadcast the G1 model
-  3) The final node (test case + inverse kinematics)
 """
 
 import os
@@ -17,26 +16,41 @@ import os
 from ament_index_python.packages import get_package_share_directory as pkgdir
 
 from launch                            import LaunchDescription
-from launch.actions                    import DeclareLaunchArgument, Shutdown
-from launch.substitutions              import LaunchConfiguration, PathJoinSubstitution
+from launch.actions                    import DeclareLaunchArgument
+from launch.actions                    import Shutdown
+from launch.substitutions              import LaunchConfiguration
+from launch.substitutions              import PathJoinSubstitution
 from launch_ros.actions                import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
-
-# The case options, passed to the node as strings ('' = the case's default).
+# case options passed as strings, '' is case default
 OPTIONS = ('target', 'dz', 'low', 'pose', 'sync', 'out', 'bottom', 'top',
            'mode', 'priority', 'damping', 'sliders')
 
-
+#
+# Generate the Launch Description
+#
 def generate_launch_description():
-    share = pkgdir('muscleup_final')
+
+    ######################################################################
+    # LOCATE FILES
+
+    # package share folder
+    share = pkgdir('muscleup')
+
+    # Load the robot's URDF file (XML).
     with open(os.path.join(share, 'urdf', 'g1_29dof_hands.urdf'), 'r') as file:
         robot_description = file.read()
 
+    ######################################################################
+    # PREPARE THE LAUNCH ELEMENTS
+
+    # launch arguments
     args  = [DeclareLaunchArgument('case', default_value='muscleup'),
              DeclareLaunchArgument('view', default_value='muscleup_side.rviz')]
     args += [DeclareLaunchArgument(k, default_value='') for k in OPTIONS]
 
+    # Configure a node for the robot_state_publisher.
     node_robot_state_publisher = Node(
         name       = 'robot_state_publisher',
         package    = 'robot_state_publisher',
@@ -44,6 +58,7 @@ def generate_launch_description():
         output     = 'screen',
         parameters = [{'robot_description': robot_description}])
 
+    # Configure a node for RVIZ
     node_rviz = Node(
         name       = 'rviz',
         package    = 'rviz2',
@@ -52,13 +67,21 @@ def generate_launch_description():
         arguments  = ['-d', PathJoinSubstitution([share, 'rviz', LaunchConfiguration('view')])],
         on_exit    = Shutdown())
 
+    # final node
     params = {'case': LaunchConfiguration('case')}
     params.update({k: ParameterValue(LaunchConfiguration(k), value_type=str) for k in OPTIONS})
     node_final = Node(
-        name       = 'muscleup_final',
-        package    = 'muscleup_final',
+        name       = 'muscleup',
+        package    = 'muscleup',
         executable = 'final',
         output     = 'screen',
         parameters = [params])
 
-    return LaunchDescription(args + [node_robot_state_publisher, node_rviz, node_final])
+    ######################################################################
+    # RETURN THE ELEMENTS IN ONE LIST
+    return LaunchDescription(args + [
+        # start robot_state_publisher, rviz, final
+        node_robot_state_publisher,
+        node_rviz,
+        node_final,
+    ])

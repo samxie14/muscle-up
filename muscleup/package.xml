@@ -1,11 +1,17 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>muscleup_final</name>
-  <version>1.0.0</version>
-  <description>ME 133a final project: G1 humanoid pull-up, typewriter, and muscle-up on a bar</description>
+  <name>muscleup</name>
+  <version>0.0.0</version>
+  <description>The 133a Final Project: G1 Muscle-up</description>
   <maintainer email="samuel@todo.todo">Samuel Xie</maintainer>
-  <license>TODO</license>
+  <license>TODO: License declaration</license>
+
+  <depend>rclpy</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>visualization_msgs</depend>
 
   <exec_depend>utils</exec_depend>
   <exec_depend>g1_description</exec_depend>

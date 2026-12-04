@@ -1,17 +1,11 @@
-'''sliders.py   (final)
+'''sliders.py
 
-   A small Tk window for the muscle-up with two sliders: the pelvis
-   height at the bottom (hang) and at the top (support).  Drag either
-   past the marked reach limit to test the straight-arm cases in one
-   motion: too low at the bottom, too high at the top.
+   tk window with bottom and top pelvis height sliders for muscleup
+   runs in own thread, node reads bottom/top and writes cmd/actual
 
-   The window runs in its own thread (Tk calls stay in that thread).  The
-   node reads .bottom / .top every step and writes .cmd / .actual for the
-   readout; plain floats, so no locking is needed.
 '''
 
 import threading
-
 
 class Sliders():
     def __init__(self, bottom, top, bottom_reach, top_reach):
@@ -26,7 +20,7 @@ class Sliders():
         try:
             import tkinter as tk
             root = tk.Tk()
-        except Exception as e:            # no tkinter / no display: run without
+        except Exception as e:            # no tkinter or display
             self.ok = False
             self.error = str(e)
             return

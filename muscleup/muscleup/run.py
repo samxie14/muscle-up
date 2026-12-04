@@ -1,28 +1,24 @@
-'''run.py   (final)
+'''run.py
 
-   Runs a test case offline (no ROS, no RViz) and prints what the
-   questions ask about: do the hands stay on the bar, do the joints jump
-   or oscillate, do any pass their limits, which arm reaches its limit
-   first, and does the motion recover when the target comes back.
+   runs test case offline, no ros or rviz, prints short check
 
-      python3 -m muscleup_final.run list
-      python3 -m muscleup_final.run CASE [option=value ...]
-      python3 -m muscleup_final.run compare CASE [option=value ...]   (every torso mode)
+      python3 -m muscleup.run list
+      python3 -m muscleup.run CASE [option=value ...]
+      python3 -m muscleup.run compare CASE [option=value ...]
+
 '''
 
 import sys
 import numpy as np
 
-from muscleup_final.robot       import *
-from muscleup_final.ik          import G1, MODES, TORSO
-from muscleup_final.scenarios   import SCENARIOS, make
-
+from muscleup.robot             import *
+from muscleup.ik                import G1, MODES, TORSO
+from muscleup.scenarios         import SCENARIOS, make
 
 IKOPTS = ('mode', 'priority', 'damping')
 
-
 def parse(args):
-    '''["target=-1.0", "sync:=false", ...] -> {'target': -1.0, 'sync': False}'''
+    # ['target=-1.0', 'sync:=false'] -> {'target': -1.0, 'sync': False}
     opts = {}
     for a in args:
         (k, v) = a.replace(':=', '=').split('=', 1)
@@ -34,9 +30,8 @@ def parse(args):
         opts[k] = v
     return opts
 
-
 def build(name, opts, chains=None):
-    '''The scenario and the IK (already on the bar) for a case + options.'''
+    # scenario and ik already on bar
     sc = make(name, **{k: v for (k, v) in opts.items() if k not in IKOPTS})
     g1 = G1(chains or load_chains(), sc.target(0.0),
             mode=opts.get('mode', sc.mode),
@@ -44,11 +39,8 @@ def build(name, opts, chains=None):
             damping=opts.get('damping', True))
     return (sc, g1)
 
-
 def first_limit(locked, seen, straight, t):
-    '''Once per arm: the first time any of its joints is held at a limit
-    (seen), and the first time it goes straight, i.e. its elbow is held
-    at the lockout (straight): that arm has run out of reach.'''
+    # once per arm, first joint at limit (seen) and first elbow lockout (straight)
     msgs = []
     for s in SIDES:
         hit = [n for n in locked if n in ARM[s]]
@@ -60,9 +52,8 @@ def first_limit(locked, seen, straight, t):
             msgs.append(f"{s} arm straight (elbow at the lockout): out of reach")
     return msgs
 
-
 def order(first):
-    '''"right (t=2.17)", or "both together (t=3.49)", or "right (t=4.35), then left (...)".'''
+    # which arm first
     when = lambda s: first[s] if not isinstance(first[s], tuple) else first[s][0]
     what = lambda s: '' if not isinstance(first[s], tuple) else ', ' + first[s][1]
     arms = sorted(first, key=when)
@@ -70,7 +61,6 @@ def order(first):
         return f"both arms together (t={when(arms[0]):.2f}{what(arms[0])})"
     txt = f"{arms[0]} (t={when(arms[0]):.2f}{what(arms[0])})"
     return txt + (f", then {arms[1]} (t={when(arms[1]):.2f}{what(arms[1])})" if len(arms) > 1 else '')
-
 
 def run(name, opts, chains=None, quiet=False):
     (sc, g1) = build(name, opts, chains)
@@ -85,7 +75,7 @@ def run(name, opts, chains=None, quiet=False):
     (worst, qprev, vprev, flips) = ((0.0, 0.0, None), g1.q.copy(), None, np.zeros(len(JOINTS)))
     (over, touched, seen, straight, loops) = (0.0, set(), {}, {}, [])
 
-    # One loop with the full report, then two more to check it repeats.
+    # one loop reported, two more to check repeat
     for k in range(3 * n):
         t   = (k + 1) * dt
         tg  = sc.target(t)
@@ -98,7 +88,7 @@ def run(name, opts, chains=None, quiet=False):
         for txt in first_limit(out['locked'], seen, straight, t):
             say(f"  t={t:5.2f}  {txt}")
 
-        # Hands, torso (prescribed components only).
+        # hands, torso prescribed components
         grip = np.maximum(grip, [np.linalg.norm(out['egrip'][0:3]), np.linalg.norm(out['egrip'][5:8])])
         e    = out['etorso']
         pos  = np.linalg.norm([e[i] for i in g1.mask if i < 3])
@@ -106,7 +96,7 @@ def run(name, opts, chains=None, quiet=False):
         if pos > worst[0]:
             worst = (pos, t, e.copy())
 
-        # Joints: speed, one-step jump, velocity reversals, limits.
+        # joints speed, jump, reversals, limits
         v     = out['qdot'][6:]
         speed = max(speed, np.abs(v).max())
         jump  = max(jump, np.abs(g1.q - qprev).max())
@@ -117,8 +107,7 @@ def run(name, opts, chains=None, quiet=False):
                     if min(g1.q[i] - QLO[i], QHI[i] - g1.q[i]) < 1e-6}
         (qprev, vprev) = (g1.q.copy(), v)
 
-    # Recovery: the last time the torso was more than 2 cm off, and when
-    # it was back within 1 cm.
+    # recovery, last time over 2 cm off and when back within 1 cm
     torso = np.array(torso)
     late  = np.nonzero(torso > 0.020)[0]
     rec   = None
@@ -154,10 +143,8 @@ def run(name, opts, chains=None, quiet=False):
     print(f"  next loop          repeats to {repeat:.4f} rad"
           + ("  (settles into the same motion)" if repeat < 5e-3 else "   <-- DOES NOT REPEAT"))
 
-
 def compare(name, opts):
-    '''The same case in every torso mode: how far off the torso is, and
-    how far the free components moved.'''
+    # same case in every torso mode
     chains = load_chains()
     print(f"=== compare torso modes: {name} " + ' '.join(f'{k}={v}' for (k, v) in opts.items()))
     print(f"  {'mode':8s} {'prescribes':28s} {'hands':>7s} {'torso':>8s}   free components at the worst moment")
@@ -168,7 +155,6 @@ def compare(name, opts):
                 for k in range(6) if k not in g1.mask]
         print(f"  {mode:8s} {','.join(MODES[mode]):28s} {1000*grip.max():5.1f}mm {1000*worst[0]:6.1f}mm   "
               + (', '.join(free) or '-'))
-
 
 def main(argv):
     if not argv or argv[0] in ('list', '-h', '--help'):
@@ -181,7 +167,6 @@ def main(argv):
     if argv[0] == 'compare':
         return compare(argv[1] if len(argv) > 1 else 'reach', parse(argv[2:]))
     run(argv[0], parse(argv[1:]))
-
 
 if __name__ == '__main__':
     main(sys.argv[1:])

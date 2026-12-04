@@ -1,23 +1,21 @@
-'''robot.py   (final)
+'''robot.py
 
-   The G1 model: joint names, joint limits, the bar and grip, and the
-   two kinematic chains (pelvis -> waist (3) -> arm (7) -> palm, one per
-   hand, using our HW5 KinematicChain).  No ROS needed here, so the
-   offline runner (run.py) and the ROS node (node.py) use the same model.
+   g1 model: joints, limits, bar and grip, posture, hand chains
+   no ros here so run.py and node.py share it
+
 '''
 
 import os
 import numpy as np
 
 from utils.TransformHelpers     import *
-from muscleup_final             import KinematicChain as KC
-
+from muscleup                   import KinematicChain as KC
 
 #
 #   Joints
 #
 SIDES  = ('left', 'right')
-SIGN   = {'left': 1, 'right': -1}             # +y is the robot's left
+SIGN   = {'left': 1, 'right': -1}             # +y is robot left
 WAIST  = ['waist_yaw_joint', 'waist_roll_joint', 'waist_pitch_joint']
 ARM    = {s: [f'{s}_shoulder_pitch_joint', f'{s}_shoulder_roll_joint',
               f'{s}_shoulder_yaw_joint',   f'{s}_elbow_joint',
@@ -29,20 +27,19 @@ LEG    = {s: [f'{s}_hip_pitch_joint',  f'{s}_hip_roll_joint',
 JOINTS = LEG['left'] + LEG['right'] + WAIST + ARM['left'] + ARM['right']
 J      = {name: i for (i, name) in enumerate(JOINTS)}
 
-# The IK solves for the floating pelvis (6) and the upper body (17).
-# U[name] is a joint's column in the IK vector x (already offset by 6).
+# ik vector x is pelvis (6) + upper body (17), U[name] is column in x
 LEGS   = LEG['left'] + LEG['right']
 UPPER  = WAIST + ARM['left'] + ARM['right']
 U      = {name: 6 + i for (i, name) in enumerate(UPPER)}
-NX     = 6 + len(UPPER)                                         # 23
+NX     = 6 + len(UPPER)
 ILEG   = [J[n] for n in LEGS]
 IUP    = [J[n] for n in UPPER]
 
-# Each hand's chain runs pelvis -> waist (3) -> arm (7) -> palm.
+# each chain is pelvis -> waist (3) -> arm (7) -> palm
 CHAIN  = {s: WAIST + ARM[s] for s in SIDES}
 PALM   = {s: f'{s}_hand_palm_link' for s in SIDES}
 
-# Joint limits (from the URDF).  The right side mirrors the left.
+# limits from urdf, right mirrors left
 LIMITS = {'waist_yaw_joint':   (-2.618, 2.618),
           'waist_roll_joint':  (-0.52,  0.52),
           'waist_pitch_joint': (-0.52,  0.52)}
@@ -63,12 +60,8 @@ for (s, m) in (('left', 1), ('right', -1)):
         f'{s}_wrist_pitch_joint':    (-1.6144, 1.6144),
         f'{s}_wrist_yaw_joint':      (-1.6144, 1.6144)})
 
-# The G1 elbow is 0 when bent about 90 degrees.  The arm is straight
-# (longest reach, the straight-arm singularity) at elbow = 1.45 rad.  The
-# URDF allows 2.09, which is past straight: bending backwards.  So the IK
-# stops the elbows at 1.30 rad instead (99.7% of full reach).  Not at
-# 1.45 exactly: there the elbow has no effect on the reach (that is what
-# singular means), so an elbow stopped there would never bend again.
+# elbow 0 is bent 90 deg, straight at 1.45 (singular)
+# lock at 1.30 so elbow can still bend back
 ELBOW_STRAIGHT = 1.45
 ELBOW_LOCK     = 1.30
 for s in SIDES:
@@ -77,24 +70,21 @@ for s in SIDES:
 QLO = np.array([LIMITS[n][0] for n in JOINTS])
 QHI = np.array([LIMITS[n][1] for n in JOINTS])
 
-
 #
-#   The Bar(s) and the Grip
+#   Bar and Grip
 #
-# Bars run along the world y axis, one bar at 1.6 m by default.  A test
-# case can move each hand's grip target (uneven bars, asymmetric grips).
+# bars along world y
 BAR_HEIGHT = 1.6
 BAR_RADIUS = 0.016
-WIDTH      = 0.22                       # each hand 0.22 m from center
+WIDTH      = 0.22                       # each hand from center
 PBAR       = pxyz(0.0, 0.0, BAR_HEIGHT)
 
-# The grip point (on the bar's center line) and the palm axis that lies
-# along the bar, in each palm frame.  Roll about the bar stays free.
+# grip point and palm axis along bar, in palm frame, roll about bar free
 GRIP     = {'left':  pxyz(0.062, -0.038, 0.0), 'right': pxyz(0.062, 0.038, 0.0)}
 GRIPAXIS = {'left':  -nz(),                    'right': nz()}
-PERP     = np.vstack((nx(), nz()))     # keep x,z rows: drop rotation about y
+PERP     = np.vstack((nx(), nz()))     # drop rotation about y
 
-# Dex3 finger angles: fixed, wrapped around the bar.
+# fixed finger angles wrapped around bar
 FINGERS = {}
 for (s, m) in (('left', 1), ('right', -1)):
     FINGERS.update({f'{s}_hand_index_0_joint':  -1.260 * m,
@@ -105,29 +95,20 @@ for (s, m) in (('left', 1), ('right', -1)):
                     f'{s}_hand_thumb_1_joint':   0.444 * m,
                     f'{s}_hand_thumb_2_joint':   0.852 * m})
 
-
 #
-#   Posture (the secondary task's joint centers, as in HW7 P2c)
+#   Posture
 #
-# Wrists: where they sit through a clean muscle-up (forearm turned
-# 1.2 rad).  With 0 instead, the forearm "unwound" whenever an arm went
-# straight, and the arm came back in a different configuration.
+# wrist centers, forearm turned so arm comes back same after going straight
 WRIST_ROLL  = 1.2
 WRIST_PITCH = -0.45
 
-# Shoulder roll: sets where the elbow sits on its swivel circle (the
-# arm's 7th DOF).  TUCK keeps the elbows in, like a real muscle-up; with
-# no center at all (update 2) they drifted out into a "chicken wing".
+# shoulder roll center, keeps elbows tucked
 TUCK = 0.20
 
-# Elbow center: bent (0 = about 90 degrees), away from the straight-arm
-# singularity at 1.45.
+# elbow center bent, away from straight singularity
 ELBOW_BENT = 0.0
 
 def posture(hip, knee, roll_left=TUCK, roll_right=TUCK):
-    '''Joint centers: legs at the given hip pitch and knee, wrists at
-    their muscle-up values, shoulder roll (outward +) per side, the rest
-    at zero.'''
     qnom = np.zeros(len(JOINTS))
     for s in SIDES:
         qnom[J[f'{s}_hip_pitch_joint']]   = hip
@@ -140,17 +121,16 @@ def posture(hip, knee, roll_left=TUCK, roll_right=TUCK):
     qnom[J['right_shoulder_roll_joint']] = -roll_right
     return qnom
 
-
 #
-#   The Kinematic Chains
+#   Kinematic Chains
 #
 def urdf_text():
-    '''The URDF, from the installed package (ROS), else this source tree.'''
+    # installed package first, else source tree
     paths = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           'urdf', 'g1_29dof_hands.urdf')]
     try:
         from ament_index_python.packages import get_package_share_directory
-        paths.insert(0, os.path.join(get_package_share_directory('muscleup_final'),
+        paths.insert(0, os.path.join(get_package_share_directory('muscleup'),
                                      'urdf', 'g1_29dof_hands.urdf'))
     except Exception:
         pass
@@ -159,17 +139,14 @@ def urdf_text():
             return open(path).read()
     raise FileNotFoundError('g1_29dof_hands.urdf not found in ' + str(paths))
 
-
 class _Quiet():
-    '''Stands in for a ROS node, so the HW5 parser can report errors.'''
+    # stand in for ros node
     def get_logger(self):   return self
     def info(self, *args):  pass
     def error(self, msg):   raise Exception(msg)
 
-
 class Chain(KC.KinematicChain):
-    '''Our HW5 KinematicChain, built from the URDF text instead of the
-    /robot_description topic.  fkin() is unchanged.'''
+    # hw5 chain built from urdf text instead of topic
     def __init__(self, html, base, tip, names):
         self.node  = _Quiet()
         self.chain = KC.parse_HTML(self.node, html, base, tip)
@@ -182,8 +159,6 @@ class Chain(KC.KinematicChain):
         if found != list(names):
             raise Exception(f'chain to {tip}: joints {found}, expected {names}')
 
-
 def load_chains():
-    '''One chain per hand: pelvis -> palm.'''
     html = urdf_text()
     return {s: Chain(html, 'pelvis', PALM[s], CHAIN[s]) for s in SIDES}

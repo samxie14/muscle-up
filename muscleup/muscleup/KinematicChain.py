@@ -1,7 +1,6 @@
 '''KinematicChain.py
 
-   This is a skeleton for Kinematic Chains (HW5 Problem 5/6).
-   PLEASE EDIT (SEARCH FOR FIXME)!
+   This is the code for Kinematic Chains (HW5 Problems 5/6).
 
    chain = KinematicChain(node, basefame, tipframe, expectedjointnames)
 
@@ -17,7 +16,6 @@
    (ptip, Rtip, Jv, Jw) = chain.fkin(q)
 
       Compute the forward kinematics and return the results.
-
 
    Node:        As called
    Subscribe:   /robot_description      std_msgs/String
@@ -36,7 +34,6 @@ from urdf_parser_py.urdf        import Robot
 # Grab the Utilities
 from utils.TransformHelpers     import *
 
-
 ######################################################################
 #################  HELPER CODE - FEEL FREE TO SKIP  ##################
 ######################################################################
@@ -52,7 +49,6 @@ def info(node, string):
 def error(node, string):
     node.get_logger().error("KinematicChain: " + string)
     raise Exception(string)
-
 
 #
 #   Helper Function: Read URDF's HTML from /robot_description
@@ -85,7 +81,6 @@ def read_HTML(node):
     # Destroy the subscriber and return the html!
     node.destroy_subscription(sub)
     return html
-
 
 #
 #   Helper Function: Parse HTML into the kinematic chain steps
@@ -156,7 +151,6 @@ def parse_HTML(node, html, baseframe, tipframe):
     # Return the chain.
     return chain
 
-
 ######################################################################
 ############################  MAIN CODE  #############################
 ######################################################################
@@ -218,7 +212,6 @@ class URDFStep():
             f"{prefix}nlocal  {str(self.nlocal)}\n" +
             f"{prefix}dof     {str(self.dof)}\n")
 
-
 #
 #   Kinematic Chain Object
 #
@@ -263,12 +256,10 @@ class KinematicChain():
             error(node, "Chain does not match the expected names: " +
                   str(expectedjointnames))
 
-
     # Report the details of the chain (of each step).
     def report(self):
         info(self.node, ("The chain steps are:\n" +
                          "".join(str(step) for step in self.chain)))
-
 
     # Compute the forward kinematics!
     def fkin(self, q):
@@ -306,7 +297,6 @@ class KinematicChain():
                 # Fixed is only a shift.
                 T = T @ step.Tshift
 
-
             # For active joints (our DOFs), store the type, positon (pi),
             # and axis (ni) info, w.r.t. the base frame.
             if step.type != JointType.FIXED:
@@ -335,7 +325,6 @@ class KinematicChain():
                 # Linear is a translation:
                 Jv[:,i] = n[i]
                 Jw[:,i] = vzero()
-
 
         # Return the info
         return (ptip, Rtip, Jv, Jw)

@@ -7,25 +7,38 @@ Where each block goes:
   open through Windows App). RViz needs this one; it can't open from
   `multipass shell`.
 
+## 0. Remove the old version (once)
+
+The old `muscle-up` folder (package `muscleup_final`) breaks the build if
+it is still in the workspace.
+
+**UBUNTU TERMINAL**
+```bash
+cd ~/robotws
+rm -rf src/muscle-up build/muscleup_final install/muscleup_final
+ls src
+```
+`ls src` should not show `muscle-up`.
+
 ## 1. Copy the project into the VM (once, and after every change)
 
 **MAC TERMINAL**
 ```bash
 multipass start jazzy
-cd ~/Desktop
-rm -f ~/Downloads/muscle-up.zip
-zip -r ~/Downloads/muscle-up.zip muscle-up -x "muscle-up/.git/*" "*/__pycache__/*" "muscle-up/refs/*"
-multipass transfer ~/Downloads/muscle-up.zip jazzy:/home/ubuntu/
+rm -f ~/Downloads/muscleup.zip
+cd ~/Desktop/muscle-up
+zip -r ~/Downloads/muscleup.zip muscleup -x "*/__pycache__/*"
+multipass transfer ~/Downloads/muscleup.zip jazzy:/home/ubuntu/
 ```
 
 **UBUNTU TERMINAL**
 ```bash
 cd ~/robotws/src
-rm -rf ~/robotws/src/muscle-up
-unzip -o ~/muscle-up.zip
-ls ~/robotws/src/muscle-up
+rm -rf ~/robotws/src/muscleup ~/robotws/build/muscleup ~/robotws/install/muscleup
+unzip -o ~/muscleup.zip
+ls ~/robotws/src/muscleup
 ```
-The last line should show `package.xml  setup.py  launch  muscleup_final ...`.
+The last line should show `launch  muscleup  package.xml  resource  rviz  setup.cfg  setup.py  urdf`.
 
 ## 2. Build (once, and after every copy)
 
@@ -52,86 +65,86 @@ commanded vs actual height and how far short the torso stops. Drag them
 back (or press Reset) and the motion recovers. The heights follow the
 sliders at 0.3 m/s, so dragging never makes the target jump.
 ```bash
-ros2 launch muscleup_final final.launch.py
+ros2 launch muscleup final.launch.py
 ```
 Start with heights already set (just past, or well past, each limit):
 ```bash
-ros2 launch muscleup_final final.launch.py bottom:=-0.82 top:=0.30
+ros2 launch muscleup final.launch.py bottom:=-0.82 top:=0.30
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py bottom:=-1.2 top:=0.6
+ros2 launch muscleup final.launch.py bottom:=-1.2 top:=0.6
 ```
 No window: `sliders:=false`.
 
 Straight arms at the bottom: bent hang → full extension → asked to go lower → back in range → pull-up:
 ```bash
-ros2 launch muscleup_final final.launch.py case:=extend_low
+ros2 launch muscleup final.launch.py case:=extend_low
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py case:=extend_low target:=-1.5
+ros2 launch muscleup final.launch.py case:=extend_low target:=-1.5
 ```
 
 Straight arms at the top: support → pushed up past lockout → back → lower:
 ```bash
-ros2 launch muscleup_final final.launch.py case:=extend_high
+ros2 launch muscleup final.launch.py case:=extend_high
 ```
 
 Side to side (too far left, then too far right):
 ```bash
-ros2 launch muscleup_final final.launch.py case:=side view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=side view:=muscleup.rviz
 ```
 
 Front and back of the bar:
 ```bash
-ros2 launch muscleup_final final.launch.py case:=swing
+ros2 launch muscleup final.launch.py case:=swing
 ```
 
 Twist (pelvis turned left and right):
 ```bash
-ros2 launch muscleup_final final.launch.py case:=twist view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=twist view:=muscleup.rviz
 ```
 
 Two bars at different heights, one hand on each:
 ```bash
-ros2 launch muscleup_final final.launch.py case:=uneven view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=uneven view:=muscleup.rviz
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py case:=uneven dz:=0.35 view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=uneven dz:=0.35 view:=muscleup.rviz
 ```
 
 Asymmetric grips: which arm runs out of reach first:
 ```bash
-ros2 launch muscleup_final final.launch.py case:=asym view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz
 ```
 
 How much of the torso to prescribe (same hard reach, one mode at a time):
 ```bash
-ros2 launch muscleup_final final.launch.py case:=reach dz:=0.10 mode:=full view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=full view:=muscleup.rviz
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py case:=reach dz:=0.10 mode:=upright view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=upright view:=muscleup.rviz
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py case:=reach dz:=0.10 mode:=height view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=height view:=muscleup.rviz
 ```
 
 Chicken dance (the arm's 7th DOF):
 ```bash
-ros2 launch muscleup_final final.launch.py case:=chicken view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=chicken view:=muscleup.rviz
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py case:=chicken sync:=false view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=chicken sync:=false view:=muscleup.rviz
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py case:=chicken pose:=straight view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=chicken pose:=straight view:=muscleup.rviz
 ```
 
 Comparisons (equal weights like update 1; no damping):
 ```bash
-ros2 launch muscleup_final final.launch.py case:=extend_low priority:=false
+ros2 launch muscleup final.launch.py case:=extend_low priority:=false
 ```
 ```bash
-ros2 launch muscleup_final final.launch.py case:=extend_low damping:=false
+ros2 launch muscleup final.launch.py case:=extend_low damping:=false
 ```
 
 Options: `view:=muscleup.rviz` is the front view (default: side).
@@ -152,19 +165,19 @@ reach first, and how fast it recovers.
 **UBUNTU TERMINAL** (or `multipass shell jazzy` from the MAC TERMINAL)
 ```bash
 source ~/robotws/install/setup.bash
-cd ~/robotws/src/muscle-up
-python3 -m muscleup_final.run list
-python3 -m muscleup_final.run muscleup
-python3 -m muscleup_final.run muscleup bottom=-0.82 top=0.30
-python3 -m muscleup_final.run muscleup bottom=-1.2 top=0.6
-python3 -m muscleup_final.run extend_low
-python3 -m muscleup_final.run extend_high
-python3 -m muscleup_final.run side
-python3 -m muscleup_final.run asym
-python3 -m muscleup_final.run chicken
-python3 -m muscleup_final.run extend_low priority=false
-python3 -m muscleup_final.run extend_low damping=false
-python3 -m muscleup_final.run compare reach dz=0.10
-python3 -m muscleup_final.run compare reach dz=0.25
+cd ~/robotws/src/muscleup
+python3 -m muscleup.run list
+python3 -m muscleup.run muscleup
+python3 -m muscleup.run muscleup bottom=-0.82 top=0.30
+python3 -m muscleup.run muscleup bottom=-1.2 top=0.6
+python3 -m muscleup.run extend_low
+python3 -m muscleup.run extend_high
+python3 -m muscleup.run side
+python3 -m muscleup.run asym
+python3 -m muscleup.run chicken
+python3 -m muscleup.run extend_low priority=false
+python3 -m muscleup.run extend_low damping=false
+python3 -m muscleup.run compare reach dz=0.10
+python3 -m muscleup.run compare reach dz=0.25
 ```
 Any case and option from section 3 works here as `name=value`.
