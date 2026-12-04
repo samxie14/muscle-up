@@ -42,9 +42,6 @@ IKOPTS  = ('mode', 'priority', 'damping')
 # slider height rate limit m/s
 RATE = 0.3
 
-# slider readout, torso this far off target while in reach is catching up
-CATCHUP = 0.02
-
 def parse(given):
     # {'target': '-1.0', 'sync': 'false'} -> {'target': -1.0, 'sync': False}
     opts = {}
@@ -251,8 +248,6 @@ class Sliders():
                 where = f"{100*abs(short):.1f} cm {'above' if short < 0 else 'below'} the target"
                 if out:
                     (txt, color) = (f'OUT OF REACH: torso stops {where}', 'firebrick')
-                elif abs(short) > CATCHUP:
-                    (txt, color) = (f'in reach, catching up: {where}', 'darkorange')
                 else:
                     (txt, color) = ('in reach', 'darkgreen')
                 status.config(text=f'commanded z {cmd:+.3f}   actual z {actual:+.3f}\n' + txt,

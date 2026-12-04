@@ -23,7 +23,7 @@ Numbers were measured offline (the offline checker `run.py`, removed from the pa
   (commanded z, actual z, how far short) is the only place the requested
   vs achieved height is shown. Green: in reach. Red: out of reach (an
   elbow is at the lockout, or the target is past where the arms go
-  straight). Orange: back in reach, torso still catching up. The blue
+  straight). The blue
   triangle under each slider marks the start value.
 * Have the clips ready in case RViz or the VM misbehaves.
 
@@ -231,8 +231,7 @@ commanded 17 cm past reach → hold → back → a normal pull-up.
   of reach" and the same for the right. Both go together because the case
   is symmetric.
 * **Recovery:** as soon as the target is back in reach, the readout turns
-  orange while the torso catches up, then green, and the motion carries on
-  as normal.
+  green, the torso catches up, and the motion carries on as normal.
 
 **Know (`extend_low`, target −0.95):**
 
