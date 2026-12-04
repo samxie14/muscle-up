@@ -148,7 +148,7 @@ class FinalNode(Node):
             cmd = tg['pd'][2] - PBAR[2]
             out_of_reach = (any('elbow' in n for n in out['locked'])
                             or not (BOTTOM_REACH <= cmd <= TOP_REACH))
-            self.win.state = (cmd, self.g1.p[2] - PBAR[2], out_of_reach)
+            self.win.state = (cmd, self.g1.pc[2] - PBAR[2], out_of_reach)
 
         # log phases and first limit per arm per loop
         tloop = self.t % self.sc.period
@@ -163,10 +163,10 @@ class FinalNode(Node):
         header = Header(stamp=self.now.to_msg(), frame_id='world')
         self.tfbroad.sendTransform(TransformStamped(
             header=header, child_frame_id='pelvis',
-            transform=Transform_from_Rp(self.g1.R, self.g1.p)))
+            transform=Transform_from_Rp(self.g1.Rc, self.g1.pc)))
         self.pubjoint.publish(JointState(
             header=header, name=JOINTS + list(FINGERS),
-            position=self.g1.q.tolist() + list(FINGERS.values()),
+            position=self.g1.qc.tolist() + list(FINGERS.values()),
             velocity=out['qdot'][6:].tolist() + [0.0] * len(FINGERS)))
         self.pubpose.publish(PoseStamped(header=header, pose=Pose_from_Rp(tg['Rd'], tg['pd'])))
         self.pubtwist.publish(TwistStamped(header=header, twist=Twist_from_vw(tg['vd'], tg['wd'])))

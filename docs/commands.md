@@ -147,7 +147,7 @@ ros2 launch muscleup final.launch.py case:=chicken sync:=false view:=muscleup.rv
 ros2 launch muscleup final.launch.py case:=chicken pose:=straight view:=muscleup.rviz
 ```
 
-Comparisons (equal weights like update 1; no damping):
+Comparisons (no primary correction, all rows equal like update 1; no damping):
 ```bash
 ros2 launch muscleup final.launch.py case:=extend_low priority:=false
 ```

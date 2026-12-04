@@ -3,14 +3,20 @@
 How every piece works and fits together, so either of us can walk through any
 part of it on the spot.
 
-* **Part I (sections 1–21)** is update 2: frames, the floating base, the
-  grip, the pseudo-inverse, task priority, the trajectory. The final version
-  is built on all of it. (Update 2's code is now in `archive/`; its numbers
-  came from `archive/report/check2.py`.)
-* **Part II (sections 22–33)** is the final version in `muscleup/`: what
-  was wrong with update 2's muscle-up, what changed, every test case, and
-  prepared answers to the instructor's questions. Its numbers were measured
-  offline (the offline checker `run.py`, removed from the package for the final; it is in git history at commit 4ee509d).
+* **Part I (sections 1–21)** is how the IK works: frames, the floating
+  base, the grip, the damped inverse, the lecture's primary + secondary
+  structure, the caps, the trajectory, singularities. It describes the code
+  in `muscleup/` (`ik.py`, `robot.py`, `scenarios.py`, `node.py`).
+* **Part II (sections 22–34)** is what's specific to the final: what was
+  wrong with update 2's muscle-up, what changed, every test case, prepared
+  answers to the instructor's questions, and how the slider window works.
+
+Every formula and symbol follows the lecture notes (Inverse Kinematics,
+Generalized Inverse, Multiple Kinematic Chains) and the homework (hw5/hw6
+solutions, Set 7). The numbers were measured offline by running the same
+`G1` and scenarios without ROS, one loop per case.
+
+**Contents**
 
 **Contents**
 
@@ -23,10 +29,10 @@ part of it on the spot.
 7. [The floating base: the 6×23 hand Jacobian](#7-the-floating-base-the-623-hand-jacobian)
 8. [The tasks: what we specify and how](#8-the-tasks-what-we-specify-and-how)
 9. [The 5 hand constraints, in full detail](#9-the-5-hand-constraints-in-full-detail)
-10. [The pseudo-inverse: weighted and damped](#10-the-pseudo-inverse-weighted-and-damped)
-11. [Task priority: grip, then pelvis, then posture](#11-task-priority-grip-then-pelvis-then-posture)
-12. [One IK step, line by line](#12-one-ik-step-line-by-line)
-13. [The secondary task: posture and joint limits](#13-the-secondary-task-posture-and-joint-limits)
+10. [The damped inverse](#10-the-damped-inverse)
+11. [Primary and secondary: why the hands win](#11-primary-and-secondary-why-the-hands-win)
+12. [One IK step, line by line](#12-one-ik-step-line-by-line), including **the two caps** (12.1–12.2)
+13. [The secondary task: joint goal and joint limits](#13-the-secondary-task-joint-goal-and-joint-limits)
 14. [The starting pose: Newton–Raphson](#14-the-starting-pose-newtonraphson)
 15. [The trajectory](#15-the-trajectory)
 16. [The ROS node: one 10 ms tick](#16-the-ros-node-one-10-ms-tick)
@@ -50,8 +56,10 @@ part of it on the spot.
 31. [The seventh DOF: the chicken dance](#31-the-seventh-dof-the-chicken-dance)
 32. [The instructor's questions: prepared answers](#32-the-instructors-questions-prepared-answers)
 33. [Final-version quiz and symbols](#33-final-version-quiz-and-symbols)
+34. [The slider window: how it works](#34-the-slider-window-how-it-works)
 
 ---
+
 
 ## 1. The 60-second pitch
 
@@ -64,30 +72,37 @@ bar muscle-up in RViz:
 4. Press to straight-arm support.
 5. Hold, then lower back down.
 
-It repeats every 12 s.
+It repeats every 13 s.
 
 The pelvis isn't attached to anything, so we model it as a **floating base**:
 6 extra virtual DOFs, which brings the total to **35** (6 + 29 joints). The
-IK solves for **23** of them (pelvis, waist, arms). The 12 legs touch no task,
-so they just follow their posture directly. We broadcast `world → pelvis`
-ourselves.
+IK solves for **N = 23** of them (pelvis, waist, arms). The 12 legs touch no
+task, so they just follow their joint goal directly. We broadcast
+`world → pelvis` ourselves.
 
-The IK has **three priority levels**:
+The IK is the lecture's **primary + secondary** structure (Generalized
+Inverse §3), with every inverse damped (GI §1.5):
 
-1. **Grip (10 rows).** Each hand keeps a point on the bar (3) and keeps its
-   grip axis along the bar (2). It can still roll about the bar.
-2. **Pelvis (6 rows).** The pelvis follows a spline trajectory.
-3. **Posture.** Waist and wrists go to a nominal pose, and a push keeps
-   joints away from their limits. This uses the 7 leftover DOFs. (The legs
-   go to their nominal pose too, outside the solve.)
+1. **Primary (p): grip, 10 rows.** Each hand keeps a point on the bar (3)
+   and keeps its grip axis along the bar (2). It can still roll about the
+   bar. A joint that would pass its limit gets an extra primary row.
+2. **Secondary: the rest of the task (t).** The primary rows stacked with
+   the torso (pelvis) rows and 3 rows holding the waist straight (extra task
+   rows, as in Set 7 2(b)). A joint goal (GI §3.3) sits in its null space:
+   wrists, elbows in, elbows slightly bent.
+3. **Primary correction.** `q̇_c = J_p†(ẋ_rp − J_p q̇_s) + q̇_s` puts the
+   hands back exactly where the grip wants them, whatever the secondary
+   did.
 
-Every pseudo-inverse is weighted (so the waist is expensive) and damped (so
-the IK is stable near singularities).
+When everything is reachable the correction is almost zero. When the torso
+target is out of reach, the correction is what keeps the hands on the bar and
+makes the torso the thing that gives way.
 
-We tested asking for a pelvis pose that's out of reach. With the grip first,
-the hands stay on the bar and the body stops at full stretch. With equal
-weights (our update 1), the hands slide off the bar. With no damping, the
-arms whip through their joint limits at about 1000 rad/s.
+We tested asking for a pelvis pose that's out of reach. With the correction,
+the hands stay on the bar (0.1 mm) and the body stops at full stretch.
+Without it (`priority=false`, one solve with all rows equal), the hands slide
+53 mm off the bar. With no damping, the joints chatter (about 400 velocity
+reversals in one loop).
 
 ---
 
@@ -102,18 +117,20 @@ arms whip through their joint limits at about 1000 rad/s.
         │                                     ▼
         │                     KinematicChain(node,'pelvis','left_hand_palm_link', CHAIN['left'])
         │                     KinematicChain(node,'pelvis','right_hand_palm_link',CHAIN['right'])
-        │                       parse_HTML: walk the URDF from the tip back to the pelvis,
+        │                       walk the URDF from the tip back to the pelvis,
         │                       build a list of steps (fixed / revolute), check the 10 joint names
         │                                     │
         │                                     ▼
-        │      ┌──────────── every 10 ms: MuscleUpNode.update() ────────────┐
-        │      │ 1. trajectory(t) → pd, vd, Rd, wd, qnom   (muscleup.py)    │
-        │      │ 2. G1.step(...)                            (g1.py)         │
-        │      │      tasks():  hand('left'), hand('right') → fkin()        │
-        │      │                → J1 (10×23), e1;  J2 (6×23), e2           │
-        │      │      priority solve → x (23); legs → posture; qdot (35)    │
-        │      │      integrate: pelvis p, R and joints q                   │
-        │      │ 3. publish TF world→pelvis (p, R)                          │
+        │      ┌──────────── every 10 ms: FinalNode.update() (node.py) ─────┐
+        │      │ 0. sliders: rate-limit bottom/top, sc.heights(...)         │
+        │      │ 1. sc.target(t) → pd, vd, Rd, wd, hand, vhand, qgoal       │
+        │      │                                          (scenarios.py)    │
+        │      │ 2. G1.step(target)                           (ik.py)       │
+        │      │      build J_p, ẋ_rp (grip) and J_t, ẋ_rt (grip+torso+waist)│
+        │      │      solve: q̇_s, cap, then primary correction → q̇_c (23)   │
+        │      │      legs → joint goal; integrate p_c, R_c, q_c            │
+        │      │      fkin() and error() for the next tick                  │
+        │      │ 3. publish TF world→pelvis (p_c, R_c)                      │
         │      │    publish /joint_states (29 joints + 14 fixed fingers)    │
         │      │    publish /pose, /twist (desired pelvis), the bar marker  │
         │      └────────────────────────────────────────────────────────────┘
@@ -125,15 +142,26 @@ arms whip through their joint limits at about 1000 rad/s.
  RViz: TF tree world → pelvis → … → fingers, plus the bar marker
 ```
 
+**Files** (same layout as the hw solutions: one node, helpers beside it):
+
+| File | What's in it |
+|---|---|
+| `node.py` | the ROS node, the slider window |
+| `ik.py` | `G1`: the IK (`hand`, `fkin`, `error`, `step`, `solve`) and `dinv` |
+| `robot.py` | joint names and order, limits, bar and grip geometry, `joint_goal()` |
+| `scenarios.py` | the keyframes of every test case, `Scenario.target(t)` |
+| `KinematicChain.py` | our HW5 chain, unchanged |
+
 **Who owns what:**
 
 | Piece | Owner |
 |---|---|
-| `world → pelvis` transform | our node: it's the integrated floating base, `self.g1.p`, `self.g1.R` |
+| `world → pelvis` transform | our node: it's the integrated floating base, `self.g1.pc`, `self.g1.Rc` |
 | Every transform below the pelvis | `robot_state_publisher`, computed from the URDF and our `/joint_states` |
 | The 14 finger joints | published at fixed angles (`FINGERS`); without them, those links would have no TF and wouldn't draw |
 
 ---
+
 
 ## 3. Frames and coordinates
 
@@ -142,7 +170,7 @@ arms whip through their joint limits at about 1000 rad/s.
 | `world` | floor origin, below the bar | x forward (the way the robot faces), y to the robot's left, z up |
 | Bar | `PBAR = (0, 0, 1.6)` | runs along world **y** (`ny()`), radius 1.6 cm |
 | Hand spots | `PHAND = PBAR ± 0.22 ŷ` | left at +0.22, right at −0.22 (grip 0.44 m wide) |
-| `pelvis` | floating; `self.g1.p`, `self.g1.R` | the base of both kinematic chains |
+| `pelvis` | floating; `self.g1.pc`, `self.g1.Rc` | the base of both kinematic chains |
 | `*_hand_palm_link` | the tip of each chain | its local z axis runs across the palm (left: −z, right: +z points along +ŷ) |
 | Grip point | palm frame + `GRIP = (0.062, ∓0.038, 0)` | where the bar's center line sits in the hand |
 
@@ -151,91 +179,82 @@ means the pelvis is 0.73 m below the bar, at world z = 0.87.
 
 ---
 
+
 ## 4. Degrees of freedom
 
 ### 4.1 The full count
 
 | Group | DOFs | Joints | Appears in |
 |---|---|---|---|
-| Floating pelvis | 6 | v_x, v_y, v_z, ω_x, ω_y, ω_z | the hand Jacobians + the pelvis task |
+| Floating pelvis | 6 | v_x, v_y, v_z, ω_x, ω_y, ω_z | the hand Jacobians + the torso rows |
 | Left leg | 6 | hip pitch, hip roll, hip yaw, knee, ankle pitch, ankle roll | **no task Jacobian** |
 | Right leg | 6 | same | **no task Jacobian** |
-| Waist | 3 | yaw, roll, pitch | both hand Jacobians (shared) |
+| Waist | 3 | yaw, roll, pitch | both hand Jacobians (shared) + the waist rows |
 | Left arm | 7 | shoulder pitch, roll, yaw, elbow, wrist roll, pitch, yaw | left hand |
 | Right arm | 7 | same | right hand |
 | **Total** | **35** | | |
-| **Solved by the IK** | **23** | pelvis (6) + waist (3) + arms (14) | |
+| **Solved by the IK** | **N = 23** | pelvis (6) + waist (3) + arms (14) | |
 | Fingers | 14 | per hand: index 0/1, middle 0/1, thumb 0/1/2 | not in the IK: fixed angles |
 
 The URDF has 29 + 14 = 43 movable joints. The IK solves for 23; the 12 legs
-are set directly from their posture term (4.3).
+are set directly from their joint goal (4.3).
 
-Two orderings in code:
+Two orderings in code (`robot.py`):
 
-- **The IK vector** `x = [v (3), ω (3), waist (3), left arm (7), right arm (7)]`
-  (23). `UPPER` in `g1.py` lists the 17 joints, and `U[name]` gives a joint's
-  column (already offset by 6).
+- **The IK vector** `q̇_c = [v (3), ω (3), waist (3), left arm (7), right arm (7)]`
+  (N = 23), `qcdot` in `ik.py`. `UPPER` lists the 17 joints, and `U[name]`
+  gives a joint's column (already offset by 6).
 - **The full state** `qdot = [v (3), ω (3), legs (12), waist (3), left arm (7), right arm (7)]`
   (35), which `step()` returns and the node publishes. The joint order is
-  `JOINTS`, and `J[name]` gives a joint's index in `q`.
+  `JOINTS`, and `J[name]` gives a joint's index in `q_c` (`self.qc`, 29 joints).
 
 ### 4.2 What we specify, and what's left over
 
-| | Count |
+| | Rows |
 |---|---|
-| Grip rows (5 per hand × 2) | 10 |
-| Pelvis rows | 6 |
-| **Specified (primary)** | **16** |
-| Left over for posture | 23 − 16 = **7** |
+| Grip (5 per hand × 2), primary | 10 |
+| Torso (pelvis), `mode=full` | 6 |
+| Waist held straight | 3 |
+| **Task t (everything specified)** | **19** |
+| Left over for the joint goal | 23 − 19 = **4** (2 per arm) |
 
-Measured, with the pseudo-inverses as built: the null-space projector `N1` of the grip has
-trace 13.0 (23 − 10), and the projector `N12` of all 16 rows has trace 7.3
-(about 7; damping makes it slightly more than 7).
+The 2 spare DOFs per arm are the elbow swivel and the roll about the bar
+(4.3). The joint goal (§13) chooses them. In a mode that prescribes fewer
+torso components, the free ones are left over too.
 
 ### 4.3 Which DOFs actually matter? (the "that's a lot to solve for" question)
 
-**Short answer:** the 12 leg DOFs aren't needed in the IK, so the code no
-longer solves for them. The other 23 are needed.
+**Short answer:** the 12 leg DOFs aren't needed in the IK, so the code
+doesn't solve for them. The other 23 are needed.
 
-**Legs (12): not needed, so they're out of the solve.** We verified this
-numerically before removing them:
-
-- The 12 leg columns of the old 16×35 task Jacobian were exactly zero. A hip or
-  knee can't move a hand or the pelvis frame.
-- So the weighted, damped pseudo-inverse has zero rows for the legs, and the
-  null-space projector is exactly the identity on the leg block (error 0.0).
-- So the IK's leg velocity is exactly `lams·(qnom − q)`, the posture term,
-  to machine precision.
-- That means the legs are **decoupled**. Including them cost matrix size but
-  changed nothing.
-- So `step()` now solves a 23-DOF problem and sets
-  `qdot_legs = lams (qnom − q) + push` directly. Old and new agree to within
-  1e-12 rad over 300 steps, and every `check2.py` result is unchanged.
+**Legs (12): not needed, so they're out of the solve.** A hip or knee can't
+move a hand or the pelvis frame, so the leg columns of every task Jacobian
+are exactly zero. With zero columns, the damped inverse has zero rows for the
+legs, and the null-space projector is exactly the identity on the leg block.
+So the IK's leg velocity would be exactly the joint goal `λ_s(q_goal − q)`
+anyway. We verified this numerically in update 2 (old and new agreed to
+1e-12 rad), then took the legs out. `step()` sets
+`q̇_legs = λ_s(q_goal − q)` directly, clipped so a leg never passes a limit.
 
 **Pelvis (6): needed.** It's the floating base. The hands are fixed to the
 bar, so the whole body moves *because* the pelvis moves. It's also what lets
-the priority scheme work: when the pelvis target is unreachable, the pelvis
-DOFs are allowed to differ from the target. If we hard-set the pelvis pose,
-the grip would have to fail instead.
+the torso give way: when the pelvis target is unreachable, the pelvis DOFs
+are allowed to differ from the target. If we hard-set the pelvis pose, the
+grip would have to fail instead.
 
-**Waist (3): earns its keep.** We tested locking it by zeroing its columns in
-the grip Jacobian:
-
-| | Waist free | Waist locked |
-|---|---|---|
-| Muscle-up | no limits violated | both shoulder rolls past their limits (0.012 rad) |
-| Too far sideways (0.40 m) | pelvis 69 mm short, 3.0 rad/s, 1 limit (0.009 rad) | pelvis 158 mm short, 4.5 rad/s, elbow + shoulder limits (0.158 rad) |
+**Waist (3): kept, but held straight.** A person doesn't fold at the waist
+to do a muscle-up, so the waist has 3 task rows asking it to stay at 0
+(§11.4). Those rows are in task t, below the grip, so the waist still
+moves when the grip needs it: 0.05 rad at most, in the asymmetric case.
+In update 2, locking it outright made both shoulder rolls pass their limits.
 
 **Arms (7 each): needed.** Each hand has 5 constraints, so each arm has
 7 − 5 = 2 spare DOFs. One is the **elbow swivel** (the elbow circling the
-shoulder–wrist line). The other is **roll about the bar**. The posture and
-joint-limit tasks use that spare room.
-
-**Redundancy, counted only over the DOFs that matter:** 23 − 16 = 7. That's
-3 (waist) + 2 (left arm) + 2 (right arm), once the pelvis task has pinned the
-6 pelvis DOFs.
+shoulder–wrist line). The other is **roll about the bar**. The joint goal
+uses that spare room.
 
 ---
+
 
 ## 5. Forward kinematics: `KinematicChain.fkin`
 
@@ -274,6 +293,7 @@ It returns `(p, R, Jv, Jw)`, **all in the pelvis frame**. Each Jacobian is 3×10
 
 ---
 
+
 ## 6. From the palm to the grip point
 
 The bar doesn't pass through the palm-frame origin. It sits against the palm
@@ -285,13 +305,13 @@ p_grip = p_palm + r
 v_grip = v_palm + ω × r = Jv q̇ + (Jw q̇) × r = Jv q̇ − r × (Jw q̇) = (Jv − [r]× Jw) q̇
 ```
 
-So `Jv_grip = Jv − crossmat(r) @ Jw`. This is in `G1.hand()`, `g1.py`. The
+So `Jv_grip = Jv − crossmat(r) @ Jw`. This is in `G1.hand()`, `ik.py`. The
 angular Jacobian doesn't change, because the whole hand rotates together.
 
 ### 6.1 The fingers: fixed, never solved for
 
 **What we do:** the 14 Dex3 finger joints are **not DOFs in the IK**. They're
-constants (`FINGERS` in `g1.py`) published in every `/joint_states`
+constants (`FINGERS` in `robot.py`) published in every `/joint_states`
 message next to the 29 body joints. Nothing solves for them at run time.
 
 **Why publish them at all:** `robot_state_publisher` only computes a link's
@@ -331,7 +351,9 @@ the bar.
 So the roll freedom comes entirely from the IK (the dropped ω_y row, §9).
 The fingers don't need to move for it; they ride along.
 
+
 ---
+
 
 ## 7. The floating base: the 6×23 hand Jacobian
 
@@ -357,46 +379,77 @@ J_hand =  [     I      −[p − p_pelvis]×          R_pelvis · Jv_grip       
           [     0             I                  R_pelvis · Jw                 0          ]   3 rows (angular)
 ```
 
-This is `G1.hand()` in `g1.py`. It has 23 columns (6 pelvis + 17 upper-body
+This is `G1.hand()` in `ik.py`; combining the pelvis motion with each
+chain's motion is the Multiple Kinematic Chains idea. It has 23 columns (6 pelvis + 17 upper-body
 joints; the legs aren't in the solve, see 4.3). Each hand Jacobian has 16
 non-zero columns: 6 pelvis + 3 waist + its own 7 arm joints.
 
-**This is also why the grip Jacobian `J1` is never singular.** The pelvis
+**This is also why the grip Jacobian `J_grip` is never singular.** The pelvis
 columns alone can translate and rotate both hands in any direction. At the
-hang, the singular values of `J1` (10×23) run from 3.11 down to 0.177: full
-rank, far from 0.
+hang, the singular values of `J_grip` (10×23) run from 2.95 down to 0.18:
+full rank, far from 0. With straight arms they're still 3.03 down to 0.20.
 
 ---
 
+
 ## 8. The tasks: what we specify and how
 
-`G1.tasks()` (`g1.py`) returns two separate tasks:
+Every task is written the way the lecture writes one (Inverse Kinematics
+§3.2): a Jacobian, and a **reference velocity**
 
-| | Rows | Jacobian | Error | Desired |
-|---|---|---|---|---|
-| **Task 1: grip** | 10 | `J1` = stack of `[Jh_L[0:3]; PERP@Jh_L[3:6]; Jh_R[0:3]; PERP@Jh_R[3:6]]` | `e1` = `[ep(PHAND_L, p_L); PERP@(a_L × ŷ); …right…]` | the hands fixed on the bar, so the desired velocity is 0 |
-| **Task 2: pelvis** | 6 | `J2 = [I₆ 0]` (`np.eye(6, 23)`) | `e2 = [ep(pd, p_pelvis); eR(Rd, R_pelvis)]` | the spline `pd(t)`, `Rd(t) = Roty(pitch(t))` |
+```
+ẋ_r = ẋ_d + λ e        e = e(x_d(t_{k−1}), x_c(t_{k−1}))   (the error stored last tick)
+```
+
+`G1.step()` (`ik.py`) builds these:
+
+| Task | Rows | Jacobian | Reference ẋ_r |
+|---|---|---|---|
+| **grip** (primary p) | 10 | `J_grip` = stack of `[Jh_L[0:3]; PERP@Jh_L[3:6]; Jh_R[0:3]; PERP@Jh_R[3:6]]` | `[v_hand,L; 0; 0; v_hand,R; 0; 0] + λ e_grip` |
+| **joint at its limit** (primary p) | 0–17 | a row of `I_N` picking that joint | `(limit − q_i)/dt` (§13.2) |
+| **torso** (in task t) | 1–6 | the `mode`'s rows of `[I₆ 0]` | `[v_d; ω_d] + λ·cap(e_torso)` |
+| **waist straight** (in task t) | 3 | the waist rows of `I_N` | `λ(0 − q_waist)` |
+
+So
+
+```
+J_p = [J_grip; J_lim]                   ẋ_rp = [ẋ_r,grip; ẋ_r,lim]
+J_t = [J_p; J_torso; J_waist]           ẋ_rt = [ẋ_rp; ẋ_r,torso; ẋ_r,waist]
+```
 
 **Error functions, from the course `TransformHelpers`:**
 
-- `ep(pd, p) = pd − p`, the position error.
-- `eR(Rd, R) = ½ Σᵢ (R[:,i] × Rd[:,i])`, the orientation error as a rotation
-  vector. For a small error it's the axis times the angle that turns R onto Rd.
+- `e_p = ep(p_d, p) = p_d − p`, the position error.
+- `e_R = eR(R_d, R) = ½ Σᵢ (R[:,i] × R_d[:,i])`, the orientation error as a
+  rotation vector. For a small error it's the axis times the angle that turns
+  R onto R_d.
+- The grip error is `e_p` of the grip point plus `PERP @ (a × ŷ)` for the
+  palm axis (§9).
 
-**Why the pelvis Jacobian is just `[I 0]`:** the pelvis's own velocity *is*
-the first 6 entries of q̇. Nothing else moves the pelvis frame.
+**The stored error.** As in the lecture's discrete loop, the error used at
+tick k was computed at the end of tick k−1. `step()` integrates, then calls
+`fkin()` (forward kinematics at the new `q_c`) and `error(target)`, and
+stores `self.err = {'grip', 'torso'}` for the next tick.
 
-**Why feedback makes the error decay.** Each task solves `J q̇ = ẋ_d + λ e`.
-The error is `e = x_d − x`, so
+**Grip feedforward.** `v_hand` is 0 when the bar is still. It's non-zero
+only in the cases where we move a grip (`asym`), so the hand follows its
+moving target instead of lagging behind it.
+
+**Why the torso Jacobian is just `[I 0]`:** the pelvis's own velocity *is*
+the first 6 entries of `q̇_c`. Nothing else moves the pelvis frame.
+
+**Why feedback makes the error decay.** If a task's rows are met,
+`J q̇ = ẋ_d + λ e`. The error is `e = x_d − x`, so
 
 ```
 ė = ẋ_d − ẋ = ẋ_d − J q̇ = −λ e      →      e(t) = e(0) · exp(−λ t)
 ```
 
-With λ = 20 /s the time constant is 50 ms. It wipes out the drift from
-integrating with a finite 10 ms step.
+With λ = 20 /s (as in hw5/hw6) the time constant is 50 ms. It wipes out the
+drift from integrating with a finite 10 ms step.
 
 ---
+
 
 ## 9. The 5 hand constraints, in full detail
 
@@ -414,16 +467,16 @@ integrating with a finite 10 ms step.
 ### 9.2 The code
 
 ```python
-GRIPAXIS = {'left': -nz(), 'right': nz()}   # palm-frame axis that lies along the bar
+GRIPAXIS = {'left': -nz(), 'right': nz()}   # robot.py: palm-frame axis that lies along the bar
 PERP     = np.vstack((nx(), nz()))          # 2x3 = [[1,0,0],
                                             #        [0,0,1]]   keeps x and z rows
 
-for s in SIDES:
-    (p, R, Jh) = self.hand(s)                       # grip point, hand R, 6x23 Jacobian
-    rows += [Jh[0:3],                               # constraints 1-3: linear rows
-             PERP @ Jh[3:6]]                        # constraints 4-5: omega_x, omega_z rows
-    errs += [ep(PHAND[s], p),                       # 3 position errors
-             PERP @ cross(R @ GRIPAXIS[s], ny())]   # 2 alignment errors
+# ik.py, step(): the rows
+Jgrip = np.vstack([np.vstack((Jh[0:3], PERP @ Jh[3:6])) for (_, _, Jh) in self.hands.values()])
+
+# ik.py, error(): the error, stored for the next tick
+egrip = [np.concatenate((ep(tg['hand'][s], p), PERP @ cross(R @ GRIPAXIS[s], ny())))
+         for (s, (p, R, _)) in self.hands.items()]
 ```
 
 ### 9.3 Why `a × ŷ` is the right orientation error
@@ -461,23 +514,22 @@ for s in SIDES:
 Dropping the ω_y row means **no task says anything about roll**. The roll
 comes out of the rest of the solve:
 
-1. **The pelvis task.** As the body moves over the bar, the forearm
+1. **The torso task.** As the body moves over the bar, the forearm
    swings from below the bar to above it. The arm joints that do that
    rotate the hand about ŷ. The grip rows only block the other two
    rotations, so the hand rolls along with the forearm.
-2. **The pseudo-inverse picks the smallest weighted joint motion** that does
-   the grip and the pelvis. It never adds roll for its own sake.
-3. **Posture (level 3)** pulls the wrists toward 0, in whatever null space
-   is left. So when the roll is free to go either way, the wrists stay
-   near neutral.
-4. **The joint-limit push** keeps the wrists off their limits.
+2. **The damped inverse picks the smallest joint motion** that does
+   the grip and the torso. It never adds roll for its own sake.
+3. **The joint goal** pulls the wrists toward their muscle-up values, in
+   whatever null space is left (§13).
+4. **The joint-limit rows** stop the wrists exactly at their limits.
 
 So the roll is never commanded. It's whatever the arms need for the body to
-get over the bar, about 187° in one rep.
+get over the bar (about 187° in one rep in update 2).
 
 ### 9.7 How this maps to "6 DOF of a hand"
 
-| Hand DOF | Coded as | Rows in J1 |
+| Hand DOF | Coded as | Rows in `J_grip` |
 |---|---|---|
 | Move along world x, y, z | `ep(PHAND, p)` with `Jh[0:3]`: grip point held at a fixed spot on the bar axis | 3 |
 | Tilt about world x | `(a × ŷ)_x` with `Jh[3]` (ω_x) | 1 |
@@ -496,39 +548,38 @@ hand's current orientation.
   around). The Newton–Raphson initial guess puts us on the correct branch.
   The flipped solution is unstable under the feedback anyway.
 - **Not a closed-form constraint.** It's a velocity-level task with feedback.
-  The hand drifts by at most 1.7 mm in the muscle-up, and feedback pulls it
+  The hand drifts by at most 0.2 mm in the muscle-up, and feedback pulls it
   back.
 
 ---
 
-## 10. The pseudo-inverse: weighted and damped
+
+## 10. The damped inverse
+
+Every inverse in the IK is the lecture's **damped inverse** (Generalized
+Inverse §1.5), `J_Dinv` in the notes, written `J†` here and `dinv()` in
+`ik.py` (the code comments write `J#`):
 
 ```python
-def pinv(Jt, W, gamma):           # g1.py
-    JW = Jt * W                   # scale column j by W[j]
-    return (W[:, None] * JW.T) @ np.linalg.inv(JW @ JW.T + gamma**2 * np.eye(len(Jt)))
+def dinv(J, gamma):               # ik.py
+    return J.T @ np.linalg.inv(J @ J.T + gamma**2 * np.eye(len(J)))
 ```
 
 ```
-J# = W (JW)ᵀ [ (JW)(JW)ᵀ + γ² I ]⁻¹          (W = diag of the weights)
+J† = Jᵀ (J Jᵀ + γ² I)⁻¹
 ```
 
-**What it minimizes.** `q̇ = J# ẋ` solves
+**What it minimizes.** `q̇ = J† ẋ` solves
 
 ```
-minimize   ‖ J q̇ − ẋ ‖²  +  γ² ‖ W⁻¹ q̇ ‖²
+minimize   ‖ J q̇ − ẋ ‖²  +  γ² ‖ q̇ ‖²
 ```
 
-To see this, substitute `u = W⁻¹ q̇`. The problem becomes the plain damped
-least-squares problem `‖(JW) u − ẋ‖² + γ²‖u‖²`, whose solution is
-`u = (JW)ᵀ[(JW)(JW)ᵀ + γ²I]⁻¹ ẋ`. Then `q̇ = W u`.
+With γ = 0 it's the plain pseudo-inverse: the smallest `q̇` that meets the
+task (or best fits it, if it can't be met). Every joint costs the same; there
+are no joint weights.
 
-**Weights.** `W[waist] = 0.15` and every other weight is 1. The cost per unit
-speed is `(q̇ᵢ/Wᵢ)²`, so the waist costs `1/0.15² ≈ 44×` as much as an arm
-joint. The solver bends the arms, not the waist. **W weights the columns,
-which are DOFs. It doesn't weight the tasks.**
-
-**Damping, using the SVD `J = U Σ Vᵀ` (ignore W for clarity).** Each gain 1/σ becomes
+**Damping, using the SVD `J = U Σ Vᵀ`.** Each gain 1/σ becomes
 
 ```
 σ / (σ² + γ²)    ≈ 1/σ  when σ ≫ γ     (healthy directions: almost exact)
@@ -536,182 +587,115 @@ which are DOFs. It doesn't weight the tasks.**
                  ≈ σ/γ² → 0  as σ → 0  (singular directions: the solver gives up there)
 ```
 
-| | γ | Max gain 1/(2γ) |
-|---|---|---|
-| Grip | 0.02 | 25 |
-| Pelvis | 0.05 | 10 |
+| Inverse | γ | Max gain 1/(2γ) | Why this value |
+|---|---|---|---|
+| `J_p†` (grip + limit rows) | γ_p = 0.02 | 25 | `J_grip` is never singular (σ_min ≈ 0.18, §7), so a small γ keeps the grip almost exact |
+| `J_t†` (everything) | γ_t = 0.05 | 10 | the value from Set 7 3(b); `J_t` is where the straight-arm singularity lives (§17) |
 
 **The trade-off.** Damping always costs a little accuracy, because the
 solution isn't exact. It buys bounded joint speeds near singularities.
-Small γ tracks well but is fragile; large γ is robust but sloppy.
+Small γ tracks well but is fragile; large γ is robust but sloppy. Set 7 3(b)
+showed γ = 0.01 oscillating and γ = 1.0 tracking poorly, which is why 0.05.
+
+**`damping=false`** sets both γ to 1e-6 (not 0, so the inverse still
+exists). §17 shows what happens.
 
 ---
 
-## 11. Task priority: grip, then pelvis, then posture
+## 11. Primary and secondary: why the hands win
 
-### 11.1 Derivation
+### 11.1 The lecture's formula
 
-Every solution of the grip task can be written as
-
-```
-q̇ = J1# ẋ1 + N1 z,        N1 = I − J1# J1      (N1 projects onto motions that don't move the grip)
-```
-
-for any z. Choose z to do the pelvis task as well as possible:
+Generalized Inverse §3: with a primary task `(J_p, ẋ_p)` and any desired
+secondary motion `q̇_secondary`,
 
 ```
-J2 q̇ = ẋ2   →   J2 N1 z = ẋ2 − J2 J1# ẋ1   →   z = (J2 N1)# (ẋ2 − J2 J1# ẋ1)
+q̇ = J_p† ẋ_p + (I − J_p† J_p) q̇_secondary
+  = J_p† (ẋ_p − J_p q̇_secondary) + q̇_secondary
 ```
 
-So
+The two lines are the same thing. The second reads: do the secondary motion,
+then add the smallest correction that fixes whatever it did to the primary.
+`I − J_p† J_p` is the primary's null space: motions that leave the primary
+task alone.
+
+GI §3.1 says the secondary motion can come from anywhere ("explicit secondary
+motion"), and §3.3 gives the joint goal `q̇_secondary = λ_s(q_goal − q)`.
+
+### 11.2 What we use as the secondary motion
+
+Our secondary motion is itself a whole IK solve: the full task t, with the
+joint goal in **its** null space. Then the primary correction. In `solve()`:
 
 ```
-q̇ = J1# ẋ1 + N1 (J2 N1)# (ẋ2 − J2 J1# ẋ1)  +  (I − J12# J12) q̇_sec
+q̇_s = J_t† ẋ_rt + (I − J_t† J_t) q̇_goal         secondary: all the rows, joint goal in what's left
+q̇_s ← q̇_s · min(1, v_max / fastest(q̇_s))        speed cap (§12.2)
+q̇_c = J_p† (ẋ_rp − J_p q̇_s) + q̇_s                primary correction (GI §3)
 ```
 
-Reading the pelvis term from right to left:
+Both lines are the GI §3 formula. The first uses it with task t as the
+"primary" and the joint goal as the secondary. The second uses it with the
+grip as the primary and `q̇_s` as the secondary.
 
-1. `ẋ2 − J2 J1# ẋ1` is how much pelvis motion is still needed after the grip
-   step already moved the pelvis.
-2. `(J2 N1)#` finds the smallest motion that achieves it, using only
-   grip-safe directions. `J2 N1` is "what the pelvis does if you move only
-   along grip-safe directions".
-3. The leading `N1` makes sure that motion stays grip-safe. In exact
-   arithmetic `(J2 N1)#` already lies in the null space. With the waist
-   weights and damping it leaks slightly, so we project again. Without the
-   leading `N1`, the hands drift 6–10 mm when the pelvis is out of reach; with
-   it, 0.3 mm.
+### 11.3 Why it works: reachable vs out of reach
 
-### 11.2 Equal weights vs priority: the key idea
+**Everything reachable** (the normal muscle-up). `J_t` contains the grip
+rows, so `q̇_s` already meets them: `J_p q̇_s ≈ ẋ_rp`. The correction
+`J_p†(ẋ_rp − J_p q̇_s)` is almost zero, and `q̇_c ≈ q̇_s`. The IK is just
+"meet all 19 rows, joint goal in the rest".
 
-**Update 1 (equal weights):** one solve, `q̇ = J12# [ẋ1; ẋ2]`. Least squares
-minimizes the *sum* of all 16 squared residuals.
-
-**When all 16 rows can be met** (the normal muscle-up), both methods give the
-same q̇: every residual is 0, so there's nothing to trade. They differ only
-when tasks **conflict**.
-
-**When they conflict:**
-
-- Least squares trades the residuals off against each other, so the pelvis
-  falls short *and* the hands come off the bar.
-- Priority gives every bit of the shortfall to the pelvis.
-
-**Why the grip goes first:** a hand off the bar is physically impossible; the
-robot would fall. A pelvis a few cm off its spline is just a slightly
-different muscle-up.
-
-### 11.3 Level 3
-
-The posture term goes through `I − J12# J12`, the null space of all 16 rows.
-It can only use the ~19 leftover DOFs, so in exact arithmetic it never
-disturbs the grip or the pelvis. With damping it leaks a little into the
-grip; see 11.4, step 5.
-
-### 11.4 How exactly priority 1 keeps the hands on the bar
-
-There is no single "don't slip" line. Six pieces of `G1.step` work together.
-Write the IK result as three terms and ask what each one does to the hands,
-i.e. compute `J1 · term` (grip velocity, which should be 0 because the bar
-doesn't move):
+**Torso out of reach.** `J_t` asks for something impossible: hands on the
+bar *and* the pelvis lower than the arms reach. The damped least squares in
+`J_t†` can only trade the rows off, so `q̇_s` would let the hands drift
+partway off the bar. The correction then puts the hands back:
 
 ```
-x = J1# xr1                                     grip term
-  + N1 (J2 N1)# (xr2 − J2 J1# xr1)              pelvis term
-  + N12 xsec                                    posture term
+J_p q̇_c = J_p J_p† (ẋ_rp − J_p q̇_s) + J_p q̇_s  ≈  ẋ_rp      (J_p J_p† ≈ I, γ_p small)
 ```
 
-**1. A fixed target, with feedback.** The grip target `PHAND` (each grip
-point on the bar axis, 0.22 m either side of center) never moves, so the
-grip task has no feedforward, only feedback: `xr1 = lam e1`, `lam = 20`.
-Whatever pushes a hand off the bar shows up in `e1` on the next 10 ms tick
-and is pulled back. Drift can't build up. It settles where `lam e1`
-cancels whatever is pushing.
+whatever `q̇_s` was. So the grip rows are met every tick, and the shortfall
+lands entirely on the torso. Measured at `extend_low` (17 cm out of reach):
+hands 0.1 mm off the bar, torso 170 mm short.
 
-**2. The grip is solved first, with all 23 DOFs.** `J1# xr1` is the
-smallest motion that does the grip, and nothing competes with it. With
-small damping (`gamma = 0.02`), `J1 J1# ≈ I`, so this term delivers ≈ all
-of `xr1`.
+**Without the correction** (`priority=false`, `solve()` returns `q̇_s`): one
+least-squares solve with every row equal, which is our update 1. The hands
+come 53 mm off the bar at `extend_low`, up to 91 mm at a −3.0 target.
 
-**3. The pelvis can only use grip-safe motions.** `N1 = I − J1# J1` maps
-any motion onto the part that doesn't move the hands (`J1 N1 ≈ 0`). The
-pelvis term starts with `N1`, so whatever the pelvis asks for, the hands
-barely move. When the pelvis target is out of reach, `(J2 N1)#` simply
-can't find a grip-safe way to get there, so the pelvis stops short (the
-damping `gamma2 = 0.05` keeps it from trying wildly).
+### 11.4 Why the grip rows are in task t too, and the waist rows
 
-**4. Why `N1` appears twice (`N1 (J2 N1)#`, not just `(J2 N1)#`).** For a
-plain pseudo-inverse, the output of `(J2 N1)#` already lies in the grip's
-null space. Ours is weighted and damped: `A# = W (AW)ᵀ[…]⁻¹`. Its output
-is in the range of `W² N1ᵀ J2ᵀ`, and because `N1` isn't symmetric when
-`W ≠ I`, that range is not inside the null space of `J1`. The extra `N1`
-projects it back. Measured grip leak from the pelvis term (`|J1 · term|`):
+**Grip rows in `J_t`** (extra task rows, as in Set 7 2(b)). We tried the
+plain GI §3.1 version first: `q̇_s` from the torso and joint goal only, then
+the grip correction. The torso then missed by 30–90 cm even in the normal
+muscle-up: the secondary moved the pelvis without regard for the hands, and
+the correction undid most of it. Stacking the grip into `J_t` makes the
+secondary find a pelvis motion the hands can follow, so the correction only
+has work to do when something is out of reach.
 
-| Moment | With the leading `N1` | Without |
-|---|---|---|
-| Muscle-up, t = 4.5 s (dip) | 0.1 mm/s | 4.5 mm/s |
-| Too low (−1.0), holding | 0.6 mm/s | 235 mm/s |
-| Too high (+0.40), holding | 0.5 mm/s | 214 mm/s |
+**Waist rows.** With plain (unweighted) inverses the solver uses the waist
+as freely as any arm joint. Without these rows the waist rode to its 0.52
+limit while pressing to support. A person keeps their trunk straight, so we
+add 3 rows `q̇_waist = λ(0 − q_waist)` to task t, the same way Set 7 2(b) adds
+an extra row to a task. Because they're in task t and not the primary, the
+waist still bends when the grip needs it (0.05 rad at most, in `asym`).
 
-Over a whole run, removing it gives 6–10 mm of hand error instead of
-0.3 mm (Section 17.4).
+### 11.5 Why the grip goes first
 
-**5. Posture goes through `N12`, the null space of all 16 rows.** So the
-posture task can't push the hands either. **But it leaks more than the
-pelvis term does**, because `N12` is built from a damped pseudo-inverse
-and has no extra `N1` in front:
-
-| Moment | Grip leak from the posture term | Resulting `|e1|` (≈ leak / lam) |
-|---|---|---|
-| Muscle-up, t = 4.5 s | 44 mm/s | 2.3 mm |
-| Too low (−1.0), holding | 7 mm/s | 0.35 mm |
-| Too high (+0.40), holding | 121 mm/s | 6.1 mm |
-
-That is, **the few-mm hand errors in the results tables come almost
-entirely from the posture term**, and the grip feedback `lam e1` holds them
-there. Tested, not applied: putting `N1` in front of the posture term too
-(`N1 N12 xsec`) drops the worst hand error to 0.1–0.2 mm in every test
-(muscle-up 1.7 → 0.1 mm, side ±0.40 6.2 → 0.2 mm, high +0.40 4.4 → 0.2 mm)
-with the same joint speeds. One cost: in `high 0.40` the joint-limit push
-then can't use grip directions, and the elbows end 0.009 rad past their
-limit instead of 0.
-
-**6. Bounded requests from the pelvis.** The pelvis error cap (0.10 m)
-limits `xr2` to at most `lam · 0.10 = 2 m/s` of feedback, and `gamma2`
-limits how hard `(J2 N1)#` can push near the straight-arm singularity.
-Since the leak in step 4 is proportional to the size of the pelvis
-motion, keeping that motion bounded keeps the leak small too.
+A hand off the bar is physically impossible: the robot would fall. A pelvis a
+few cm off its spline is just a slightly different muscle-up. Joint limits
+go in the primary for the same reason: a joint can't pass its stop.
 
 **What is *not* there:** there's no force, friction, or contact model.
 "Keeping the hands on the bar" means the IK keeps the grip-point error
 small. It doesn't show that a real grip would hold.
 
-**One-sentence version:** the grip is solved first with feedback toward a
-fixed point on the bar. Everything else (pelvis, posture) is projected
-into the grip's null space, so it can only use motions that leave the
-hands where they are. Any small leak from the damping is pulled back by the
-grip feedback on the next tick.
-
-### 11.5 What if the priorities were swapped (pelvis first, grip second)?
-
-Measured (one cycle, real G1 model, same start pose):
-
-| Motion | Grip first: hand off bar / pelvis off target | Pelvis first: hand off bar / pelvis off target |
-|---|---|---|
-| Muscle-up | 1.7 mm / 5.8 mm | 3.0 mm / 1.9 mm |
-| Too low (−1.0) | 0.3 mm / 220 mm | **214 mm** / 0.6 mm |
-| Too high (+0.40) | 4.4 mm / 181 mm | **137 mm** / 29 mm |
-| Side (+0.40) | 6.2 mm / 69 mm | **70 mm** / 6.6 mm |
-
-**When everything is reachable** (the muscle-up), the order barely matters.
-Both tasks can be met, so there's nothing to trade.
-
-**When the pelvis target is out of reach,** whichever task is first wins.
-With the pelvis first, the body goes exactly where the spline says and the
-hands leave the bar by 7–21 cm. That's physically impossible: the robot
-would be falling. That's why the grip has to be first.
+**One-sentence version:** solve everything at once with the joint goal in
+the null space, then add the smallest correction that puts the hands back
+on the bar (GI §3). When everything is reachable the correction is zero;
+when it isn't, the torso is what gives.
 
 ### 11.6 Could we skip the IK and set joint angles by hand?
+
+(Measured on update 2's trajectory; the point doesn't depend on the solver.)
 
 That's the HW5 P1 / HW3 approach: pick joint angles at each keyframe (by
 trial and error, e.g. with the `joint_state_publisher_gui` sliders) and
@@ -764,90 +748,237 @@ something that enforces the constraint every tick, which is what the IK
 does. Workarounds would be very many keyframes (approaching the IK's 100
 per second) or solving the IK at the keyframes anyway.
 
-
 ---
 
 ## 12. One IK step, line by line
 
-`G1.step(pd, vd, Rd, wd, qnom)` in `g1.py` (simplified):
+`G1.step(tg)` in `ik.py` (simplified):
 
 ```python
-lam = lam or self.lam                                  # 20, or 1/dt during Newton–Raphson
-(J1, e1, J2, e2) = self.tasks(pd, Rd)                  # fkin both arms, build 10 + 6 rows
-xr1 = lam * e1                                         # grip: bar still, so feedback only
-xr2 = np.concatenate((vd, wd)) + lam * self.cap(e2)    # pelvis: feedforward + capped feedback
-Jall = np.vstack((J1, J2))                             # 16x23
+lam = lam or self.lam                                    # 20, or 1/dt during Newton–Raphson
 
-if self.priority:
-    J1inv = pinv(J1, self.W, self.gamma)               # 23x10, gamma = 0.02
-    N1    = np.eye(NX) - J1inv @ J1                    # 23x23 grip null-space projector
-    x     = J1inv @ xr1                                # level 1
-    x    += N1 @ pinv(J2 @ N1, self.W, self.gamma2) @ (xr2 - J2 @ x)      # level 2, gamma2 = 0.05
-else:
-    x = pinv(Jall, self.W, self.gamma) @ np.concatenate((xr1, xr2))      # update 1
+# primary p: grip, Jacobian from fkin() and error stored last tick
+Jgrip  = [Jh[0:3]; PERP @ Jh[3:6]]  for each hand        # 10 x 23
+xrgrip = [vhand; 0; 0] + lam * self.err['grip']          # IK 3.2: xd_dot + lam e
 
-push = np.maximum(QLO + 0.15 - self.q, 0) - np.maximum(self.q - QHI + 0.15, 0)
-(dq, push) = (qnom - q, lamlim * push)                                     # all 29 joints
-xsec = [0]*6 ++ ( lams * wpost * dq[IUP] + push[IUP] )                     # 23
-x   += (I - pinv(Jall) @ Jall) @ xsec                  # level 3
+# torso: the mode's rows, error capped at emax
+et    = cap(self.err['torso'])                           # §12.2
+Jtor  = eye(6, N)[mask]
+xrtor = ([vd; wd] + lam * et)[mask]
 
-qdot = [x[0:6], 29 joints]                             # 35: upper body from x,
-qdot[legs] = lams * dq[legs] + push[legs]              # legs straight from posture
+# waist straight: 3 extra rows (Set 7 2(b))
+Jwst  = eye(N)[waist columns]
+xrwst = lam * (0 - qc_waist)
 
-p += dt * v                                            # pelvis position
-R  = Rotn(w/|w|, |w| dt) @ R                           # exact rotation about w, stays orthonormal
-q += dt * qdot[6:]                                     # the 29 joints
+# joint goal (GI 3.3), free torso components drift back too
+qgdot = [lams * et on the free torso components;  lams * kgoal * (qgoal - qc) upper body]
+
+# solve; a joint that would pass its limit gets a primary row; solve again (≤ 8 times)
+lock = {}
+loop:
+    Jp, xrp = [Jgrip; Jlim], [xrgrip; lock rates]
+    Jt, xrt = [Jp; Jtor; Jwst], [xrp; xrtor; xrwst]
+    qcdot   = solve(Jp, xrp, Jt, xrt, qgdot)             # §11.2
+    any joint landing past a limit → add it to lock, repeat
+
+# legs follow their joint goal, clipped to their limits; qdot is 35 long
+qdot[legs] = clip(lams * (qgoal - q)[legs])
+
+# integrate qc(t_k) = qc(t_k-1) + dt qcdot
+pc += dt * v
+Rc  = Rotn(w/|w|, |w| dt) @ Rc                           # exact rotation about w, stays orthonormal
+qc += dt * qdot[6:]
+
+# forward kinematics and error for the next tick
+self.fkin();  self.error(tg)
 ```
 
-**Sizes:**
+**Sizes** (`mode=full`, no joint at a limit):
 
 | Quantity | Size |
 |---|---|
-| `J1` | 10×23 |
-| `J2` | 6×23 |
-| `J1inv` | 23×10 |
-| `N1` | 23×23, trace about 13 |
-| `J2 @ N1` | 6×23 |
-| `x` (solved) | 23 |
+| `J_grip`, `J_p` | 10×23 |
+| `J_t` | 19×23 |
+| `J_t†` | 23×19 |
+| `I − J_t† J_t` | 23×23, trace about 4 |
+| `q̇_c` (solved) | 23 |
 | `qdot` (returned, published) | 35 |
-
-**`cap(e2)`** (`G1.cap`) limits the pelvis position error used for
-*feedback* to `emax` = 0.10 m. An impossible target then asks for at most
-`λ · 0.10` = 2 m/s of pelvis speed. Without the cap the request grows with
-the distance to the target. Below 10 cm, which covers the whole normal
-muscle-up, it changes nothing. The reported error stays the true one.
 
 **Why the pelvis rotation update has that form.** ω is constant over the
 10 ms step, so rotating by angle `|ω|·dt` about the axis `ω/|ω|` is the exact
 integral. Adding `dt·[ω]×R` instead would slowly un-orthonormalize R.
 
+### 12.1 What happens when a target is out of reach
+
+The lecture's reference `ẋ_r = ẋ_d + λ e` assumes the target can be
+reached. When it can't, two things go wrong:
+
+1. **`λ e` grows without bound.** The error is the distance to an
+   impossible target. At a −1.5 target it's 72 cm, so `λ e` asks for
+   14 m/s.
+2. **Near the singularity a step can be big.** At straight arms `J_t` has a
+   singular value of 0.006 (§17). The damped gain is at most 1/(2γ_t) = 10,
+   and the secondary can still ask for 6–9 rad/s. In one 10 ms step that's
+   0.06–0.09 rad, far enough that the linearization no longer holds, so the
+   correction can't fully undo what the step did to the hands.
+
+The two caps below handle these. **Neither is from the homework; we added
+both.** The homework never asked for an unreachable target. We kept them
+because each one fixes a failure we measured, and neither changes the normal
+muscle-up at all.
+
+### 12.2 The two caps: how they work, why, and how we chose the numbers
+
+#### Torso error cap, `emax = 0.10` (m and rad)
+
+**How it works.** Before building `ẋ_rt`, the stored torso error is split
+into its position part (3) and rotation part (3). If either part is longer
+than 0.10, it is scaled down to length 0.10 (same direction):
+
+```python
+et = [v * min(1, emax / |v|)  for v in (e_torso[0:3], e_torso[3:6])]
+```
+
+So the feedback part of the torso request is at most `λ · emax = 2 m/s`
+(and 2 rad/s), however far away the target is. The same capped error drives
+the free torso components back to their waypoints (`q̇_goal`). The reported
+error, and the error the readout shows, is still the true one.
+
+**Why.** Without it, a torso target far out of reach is a huge, growing
+request. It goes into `J_t†` together with the grip rows, the damped least
+squares trades the two off, and the joints start to oscillate: 226 velocity
+reversals in one loop of `side`. With both caps removed, an `extend_low`
+target of −1.5 gives 66 rad/s, 304 reversals, and the hands 66 mm off the
+bar.
+
+**Why 0.10 and not something else.** We swept it (one loop of each case):
+
+| `emax` | `side` reversals | `side` torso short | `asym` waist | `extend_low` recovery | normal muscle-up torso |
+|---|---|---|---|---|---|
+| 0.02 | 1 | 253 mm | 0.017 | 0.18 s | 17.4 mm |
+| 0.05 | 0 | 180 mm | 0.030 | 0.14 s | 17.4 mm |
+| **0.10** | **0** | **158 mm** | **0.051** | **0.14 s** | **17.4 mm** |
+| 0.15 | 225 | — | — | — | — |
+| 0.20 | 226 | — | — | — | — |
+| none | 226 | 150 mm | 0.113 | — | — |
+
+* **It never touches the normal muscle-up.** The torso error there peaks at
+  17 mm, far under 10 cm, so every value gives the same 17.4 mm.
+* **Larger is better until it oscillates.** A larger cap lets the torso push
+  closer to the edge of reach (158 mm short instead of 253 mm), because the
+  request isn't throttled as early.
+* **0.15 and above oscillate** (225+ reversals). **0.10 is the largest value
+  that doesn't.**
+* **Recovery stays fast.** 2 m/s of feedback is about 7× the fastest spline
+  speed (0.30 m/s), so when the target comes back the torso catches up in
+  0.14 s.
+
+#### Speed cap, `vmax = 2.5` (rad/s for joints, m/s and rad/s for the pelvis)
+
+**How it works.** After the secondary solve, find the fastest thing in
+`q̇_s`: the fastest joint, the pelvis linear speed `|v|`, or the pelvis
+angular speed `|ω|`. If it's over 2.5, **scale the whole `q̇_s` down**
+so that it's exactly 2.5:
+
+```python
+fast = max(|qsdot joints|max, |v|, |w|)
+if fast > vmax:
+    qsdot = qsdot * vmax / fast
+```
+
+The cap is applied **before** the primary correction, so the correction can
+still add whatever the grip needs. That's why a few cases show 2.6–3.0 rad/s:
+that extra is the grip being held.
+
+**Why scale, not clip each joint.** Scaling keeps the direction of `q̇_s`, so
+it's the same motion along the same rows, just slower. Clipping single
+joints would change the direction, and the rows (including the grip rows)
+would no longer be met.
+
+**Why.** Near straight arms the secondary asks for big steps (12.1, item 2),
+and the hands slip. Dragging the slider to −1.2 / +0.6 and back without it:
+8.94 rad/s and 1.8 mm grip error. With it: 2.53 rad/s and 0.9 mm.
+
+**Why 2.5 and not something else.** We swept it:
+
+| `vmax` | normal muscle-up torso | normal muscle-up peak speed | slider drag peak speed | slider drag grip |
+|---|---|---|---|---|
+| 1.0 | 208 mm | 1.03 | — | — |
+| 1.5 | 48 mm | 1.54 | — | — |
+| 2.0 | 17.4 mm | — | 2.02 | — |
+| **2.5** | **17.4 mm** | **2.30** | **2.53** | **0.9 mm** |
+| 3.5 | — | — | 3.57 | — |
+| 5.0 | — | — | 5.03 | — |
+| none | 17.4 mm | 2.30 | 8.94 | 1.8 mm |
+
+* The normal muscle-up's own peak is **2.30 rad/s**. 2.5 sits just above it,
+  so the cap **never acts during the normal motion**.
+* Lower caps slow the normal muscle-up down: at 1.5 the torso lags 48 mm, at
+  1.0 it lags 208 mm.
+* Higher caps just let the out-of-reach cases move faster (3.6–8.9 rad/s)
+  with nothing gained.
+
+#### Why not just more damping instead of the speed cap?
+
+Damping also bounds speed, but it acts **all the time**, on every motion.
+Raising γ_t enough to tame the drag ruins the normal motion:
+
+| γ_t | normal muscle-up torso lag | slider drag peak speed |
+|---|---|---|
+| 0.05 (ours) + `vmax` | 17 mm | 2.5 rad/s |
+| 0.1 | 34 mm | 7 rad/s |
+| 0.2 | 85 mm | — |
+| 0.3 | 145 mm | — |
+
+The cap only acts in the out-of-reach moments, so we keep Set 7's γ = 0.05
+and the normal motion accurate.
+
+**One-sentence version:** the error cap keeps an impossible target from
+asking for an unbounded speed, and the speed cap keeps any one step small
+enough for the linearization to hold. Both sit above anything the normal
+muscle-up needs, so they only act when something is out of reach.
+
 ---
 
-## 13. The secondary task: posture and joint limits
+## 13. The secondary task: joint goal and joint limits
 
-**Posture.** `lams · wpost · (qnom − q)` with `lams = 5`. `wpost` is 1 for
-the legs, waist, and wrists, and 0 for the shoulders and elbows, which are left
-entirely to the tasks. `qnom = posture(hip, knee)` from the trajectory:
+### 13.1 The joint goal
 
-- both hips pitch to `hip` and both knees to `knee`;
-- ankle pitch = −0.3 · knee;
-- everything else to 0.
+GI §3.3: `q̇_goal = λ_s (q_goal − q)`, with λ_s = 5 /s (Set 7). It sits in the
+null space of task t, so it only chooses among the motions that leave
+the grip, torso and waist rows alone. We give each joint its own multiple
+of λ_s (`kgoal`); Set 7 3(c) used this with only one joint (the elbow).
 
-The legs pike during the dip (hip −0.70, knee 0.40) and straighten in support.
+| Joint | `q_goal` | Gain × λ_s | Why |
+|---|---|---|---|
+| wrist roll, pitch, yaw | ±1.2, −0.45, 0 | 1 | where they sit in a clean muscle-up, so the forearm doesn't unwind |
+| **shoulder roll** | **0.20** (`TUCK`) | 3 (`KROLL`) | picks the elbow on its swivel circle: elbows in (§31) |
+| shoulder yaw | 0 | 1 (`KYAW`) | stops the upper arm twisting |
+| **elbow** | **0** (bent 90°) | 0.1 (`KELBOW`) | bends again after being straight (as Set 7 3(c)) |
+| shoulder pitch | — | 0 | left entirely to the tasks |
+| waist | 0 | 1 | (also held by its task rows) |
+| free torso components | their waypoint | 1 | come back when nothing needs them |
 
-**Joint-limit push.** Any joint within 0.15 rad of a limit gets
-`lamlim · (distance into that 0.15 band)`, with `lamlim = 50`, pushing it
-back toward the middle.
+`q_goal` comes from `joint_goal(hip, knee)` in `robot.py`, called by the
+scenario every tick. The legs get `hip` and `knee` from the keyframes, ankle
+pitch = −0.3 · knee, everything else 0.
 
-**Its limits.** Both terms live at level 3, in the null space of the 16 task
-rows. If a primary task needs a joint to go past its limit, the push can't
-stop it. We saw this for the far shoulder roll when the pelvis slides more
-than about 0.25 m sideways: it goes 0.007–0.025 rad over. Turning the push
-off makes that 4.5 rad, so it's doing real work. It just can't override
-level 1 or 2.
+### 13.2 Joint limits as primary rows
 
-**The tightest spot in the muscle-up:** the elbows fold to −1.038 rad in the
-dip, against a −1.047 limit. The push keeps them inside.
+`step()` solves, predicts `q + dt·q̇_c`, and for each joint that would land
+past a limit adds a row `e_iᵀ` (that joint's row of `I_N`) to the
+**primary**, with `ẋ_r = (limit − q_i)/dt`. Then it solves again, up to 8
+times. It's Set 7 2(b)'s extra task row, with the row picking out one joint.
+In the primary, it ranks with the grip: the joint lands exactly on its limit,
+and the torso works around it. Each step starts with no lock rows, so a
+joint leaves its limit as soon as nothing pushes it there. Measured
+overshoot: 0.0000 rad in every case.
+
+**The elbow limit is 1.30, not the URDF's 2.09** (`ELBOW_LOCK` in
+`robot.py`). The arm is straight at 1.45; past that it bends backwards. And
+not 1.45 exactly: at the singularity the elbow has no effect on the reach,
+so an elbow stopped there would never bend again. 1.30 is 99.7 % of the
+reach.
 
 ---
 
@@ -855,15 +986,15 @@ dip, against a −1.047 limit. The push keeps them inside.
 
 In the `G1.__init__` constructor:
 
-1. Put the pelvis exactly at `HANG`.
-2. Set the legs to `qnom`, and the arms straight up: shoulder pitch −2.8,
-   shoulder roll ±0.2, elbow 1.2.
-3. Run `step(...)` 200 times with **λ = 1/dt** and zero velocity.
+1. Put the pelvis exactly at the first target (`p_c = p_d`, `R_c = R_d`).
+2. Set the legs to `q_goal`, and the arms straight up: shoulder pitch −2.8,
+   shoulder roll ±0.2, elbow 0.5.
+3. Run `step(...)` 300 times with **λ = 1/dt** and zero target velocity.
 
-With λ = 1/dt, each step moves `dt · q̇ = dt · J#(e/dt) = J# e`. That's
-exactly the Newton–Raphson update `Δq = J# e`. Run 200 times, it converges
-the hands onto the bar. The pelvis error stays 0, because the pelvis starts
-on target.
+This is the lecture's Newton–Raphson (Inverse Kinematics §1),
+`q_i = q_{i−1} + c J⁻¹ e` with c = 1. With λ = 1/dt and `ẋ_d = 0`, each step
+moves `dt · q̇ = dt · J†(e/dt) = J† e`. Run 300 times, it converges the hands
+onto the bar. The pelvis error stays 0, because the pelvis starts on target.
 
 **Why the guess matters.** IK is local. Newton–Raphson converges to the
 solution nearest the guess, and that "branch" (for example which way the
@@ -872,10 +1003,14 @@ elbows bend) is carried through the whole motion. Update 1 showed that a
 
 ---
 
+
 ## 15. The trajectory
 
-`muscleup.py`, `knots()` and `trajectory()`. Only the pelvis gets a trajectory. A point is
-`(x, y, z, pitch, hip, knee)`:
+This section walks through update 2's trajectory (`archive/`), which is
+the simplest version of the idea. The final's `scenarios.py` works the same
+way, with more fields per keyframe (roll, yaw, grip offsets, shoulder-roll
+goal) and new waypoints chosen for balance (§22, §24). Only the pelvis gets
+a trajectory. In update 2 a point is `(x, y, z, pitch, hip, knee)`:
 
 | Waypoint | x | y | z (rel. bar) | pitch | hip | knee | Body |
 |---|---|---|---|---|---|---|---|
@@ -916,7 +1051,7 @@ p(t) = a + b t + c t² + d t³,   with   p(0) = p0, ṗ(0) = v0, p(T) = pf, ṗ(
 | `vd` | `(ẋ, ẏ, ż)` |
 | `Rd` | `Roty(pitch)`; positive pitch leans forward |
 | `wd` | `ŷ · pitch_dot`, the rotation rate about the y axis |
-| `qnom` | `posture(hip, knee)` |
+| `q_goal` | `joint_goal(hip, knee)` |
 
 `t % T_last` loops it. Each motion ends where it starts, so cycle 2 repeats
 cycle 1 exactly: we measured a 0.0000 rad joint difference.
@@ -928,7 +1063,7 @@ cycle 1 exactly: we measured a 0.0000 rad joint difference.
 one cubic per number, with the same start and end times. **The joint angles
 are never splined.** At every tick the IK takes the splined pelvis pose and
 finds the joint angles that hold the hands on the bar while putting the
-pelvis there. The hip/knee numbers only set the posture target `qnom` for
+pelvis there. The hip/knee numbers only set the joint goal `q_goal` for
 the legs.
 
 **The muscle-up, segment by segment** (a "segment" is one spline, from one
@@ -948,7 +1083,7 @@ down is the same three in reverse. A hold (HANG → HANG, SUPPORT → SUPPORT)
 is a "spline" from a point to itself with zero velocity at both ends, so it
 just sits there.
 
-**How `trajectory(t)` evaluates one tick** (`muscleup.py`, `trajectory`):
+**How `trajectory(t)` evaluates one tick** (update 2; the final's `Scenario.fields(t)` is the same):
 
 1. `t = t % 12`: wrap time into the cycle.
 2. `k = next(k … if t <= T[k+1])`: find which segment `t` is in, e.g.
@@ -956,7 +1091,7 @@ just sits there.
 3. Get that segment's end velocities with `vel(k)` and `vel(k+1)`.
 4. `spline(t − T[k], T[k+1] − T[k], P[k], P[k+1], v0, vf)` returns the
    position and velocity of all 6 numbers at that moment.
-5. Turn them into `pd, vd, Rd, wd, qnom` (table above).
+5. Turn them into `pd, vd, Rd, wd, q_goal` (table above).
 
 **The end velocities, i.e. why it doesn't stop at PULL or DIP.** HW5 P1(b)
 problem: if every segment started and ended at rest, the body would stop
@@ -1010,40 +1145,42 @@ HW6 P4 asks. Acceleration jumps at the knots, which a cubic can't avoid.
 
 ---
 
+
 ## 16. The ROS node: one 10 ms tick
 
-`MuscleUpNode` (`muscleup.py`).
+`FinalNode` (`node.py`).
 
 **Startup:**
 
-1. Read the parameters `motion` (`muscleup`, `low`, or `side`), `target`, and
-   `priority`.
+1. Read the parameters: `case` and its options (`target`, `dz`, `bottom`,
+   `top`, ...), and the IK switches `mode`, `priority`, `damping`,
+   `sliders`.
 2. Build the two chains. This reads `/robot_description` from
    `robot_state_publisher`.
-3. Build `G1`. This runs Newton–Raphson onto the bar.
-4. Create the publishers and the TF broadcaster.
-5. Wait until something subscribes to `/joint_states`
+3. Build the scenario (`make(case, ...)`) and `G1`. `G1` runs
+   Newton–Raphson onto the bar.
+4. For `case=muscleup`, open the slider window (§34).
+5. Create the publishers and the TF broadcaster.
+6. Wait until something subscribes to `/joint_states`
    (`robot_state_publisher`).
-6. Start a 100 Hz timer. `t` starts at −dt, so the first tick is t = 0.
+7. Start a 100 Hz timer. `t` starts at −dt, so the first tick is t = 0.
 
 **Each tick (`update`):**
 
 1. `t += dt`
-2. `(pd, vd, Rd, wd, qnom) = trajectory(t, motion, target)`
-3. `(qdot, e) = g1.step(...)`
-4. Publish:
+2. Sliders, if open: move the bottom and top heights toward the sliders at
+   most 0.3 m/s, and write them into the scenario (`sc.heights`).
+3. `tg = sc.target(t)`, `out = g1.step(tg)`.
+4. Sliders: write (commanded z, actual z, out of reach) for the readout.
+5. Log the phase names and the first joint per arm that reaches a limit.
+6. Publish:
 
 | Output | Content |
 |---|---|
-| TF `world → pelvis` | `Transform_from_Rp(g1.R, g1.p)`: the floating base |
-| `/joint_states` | 29 joints `g1.q` plus 14 finger constants, with velocities |
+| TF `world → pelvis` | `Transform_from_Rp(g1.Rc, g1.pc)`: the floating base |
+| `/joint_states` | 29 joints `g1.qc` plus 14 finger constants, with velocities |
 | `/pose`, `/twist` | the **desired** pelvis pose and velocity, for comparison and plotting |
-| `/visualization_marker_array` | the bar, as a cylinder rotated by Rotx(π/2) so it lies along y |
-
-**Offline (`report/check2.py`).** It builds the same chains straight from the
-URDF file by calling `parse_HTML` (no ROS), runs two cycles, and prints the
-worst values. Those are the hand error, pelvis error, joint speed, elbow
-angle, arm σ_min, any limit violations, and cycle-to-cycle drift.
+| `/visualization_marker_array` | the bars, as cylinders rotated by Rotx(π/2) so they lie along y |
 
 ---
 
@@ -1052,107 +1189,97 @@ angle, arm σ_min, any limit violations, and cycle-to-cycle drift.
 ### 17.1 The singularity, physically
 
 An arm is singular when it's **straight**. For the G1 the elbow joint is
-0 rad when bent 90° and about 1.5 rad when straight; it can go further, to
-2.09, but that's bending backwards. At straight, no joint motion moves the
-hand further from the shoulder. The 3×4 shoulder + elbow position Jacobian
-loses rank, and its σ_min goes to 0.
+0 rad when bent 90° and about 1.45 rad when straight; the URDF lets it go
+to 2.09, but that's bending backwards. At straight, no joint motion moves
+the hand further from the shoulder. The 3×4 shoulder + elbow position
+Jacobian loses rank, and its σ_min goes to 0.
 
 ### 17.2 The singularity, in our equations
 
-The hands are locked to the bar (level 1). The question is whether a
-grip-safe motion can still move the pelvis, so we look at the singular values
-of `J2 N1` (6×23; dropping the legs' zero columns doesn't change these):
+The singularity shows up in `J_t`, the stack of grip, torso and waist rows.
+Its rows become dependent: with straight arms, "hands stay on the bar" and
+"pelvis goes lower" can't both be met. The four smallest singular values of
+`J_t` (19×23):
 
-| Pose | σ of `J2 N1` (largest → smallest) |
+| Pose | Smallest σ of `J_t` |
 |---|---|
-| Hang | 1.00, 0.94, 0.89, 0.57, 0.11, 0.052 |
-| Dip | 1.00, 0.93, 0.88, 0.26, 0.20, 0.154 |
-| Support | 1.00, 0.94, 0.87, 0.38, 0.16, 0.095 |
-| **Arms straight** (target z = −1.0) | 1.00, 0.95, 0.88, 0.59, 0.048, **0.006** |
+| Hang (arms bent) | 0.181, 0.105, 0.074, 0.049 |
+| **Arms straight** (`extend_low`, t = 6, elbows at 1.30) | 0.209, 0.117, **0.0093, 0.0059** |
 
-With straight arms the smallest singular direction is **(0.035, 0, 0.999, …)**,
-almost pure pelvis **z**. The pelvis can't go any lower without the hands
-leaving the bar.
+Damped gain in the weakest direction: `0.0059/(0.0059² + 0.05²) ≈ 2.3`. The
+undamped gain would be `1/0.0059 ≈ 170`.
 
-Damped gain in that direction: `0.006/(0.006² + 0.05²) ≈ 2.4`. The undamped
-gain would be `1/0.006 ≈ 167`.
+`J_grip` on its own is never singular (σ from 3.0 down to 0.18–0.20 in both
+poses), because the pelvis columns can always move the hands. That's why
+γ_p can be small.
 
-Note also that at the hang the smallest σ (0.052) is right at γ₂ = 0.05.
-That's why γ₂ costs a few mm of pelvis lag (5.8 mm vs 2.1 mm) even in the
-normal motion.
+Note also that at the hang the smallest σ (0.049) is right at γ_t = 0.05.
+That's why the torso lags by up to 17 mm in the normal motion, when the
+arms are near straight at the hang: damping trades a little tracking for
+smooth joints.
 
 ### 17.3 What each method does (measured)
 
-**Pelvis too low (`low`).** The arms are fully straight at z ≈ −0.78 to −0.79.
-γ = 0 still tracks at −0.78 and fails at −0.80. Each cell is the hand error
-and the max joint speed.
+**Pelvis too low (`extend_low`).** The arms are fully straight with the
+pelvis at about −0.78. Each cell is the worst hand error / max joint speed
+(rad/s) / velocity reversals in one loop.
 
-| Target z | Grip-first (update 2) | Equal weights (update 1) | No damping (γ = 0) |
+| Target z | Ours | `priority=false` (one solve, all rows equal) | `damping=false` (γ = 1e-6) |
 |---|---|---|---|
-| −0.78 | 0.3 mm / 0.7 rad/s | 1.0 mm / 0.8 rad/s | 0.1 mm / 0.9 rad/s |
-| −0.80 | 0.3 mm / 1.1 rad/s | 6.8 mm / 1.3 rad/s | 137 mm / 165 rad/s |
-| −0.85 | 0.3 mm / 1.6 rad/s | 23 mm / 1.8 rad/s | 771 mm / 572 rad/s |
-| −1.00 | 0.3 mm / 2.1 rad/s | 126 mm / 59 rad/s | 853 mm / 905 rad/s |
-| −1.50 | 0.4 mm / 3.4 rad/s | 238 mm / 91 rad/s | 1610 mm / 1670 rad/s |
-| −3.00 | 0.7 mm / 5.5 rad/s | — | — |
-
-**Too far left or right (`side`, at the top of the pull).** The far arm is
-straight at |y| ≈ 0.30–0.35, and +y and −y are mirror images to 0.1 mm. Each
-cell is the hand error, pelvis error, and max joint speed.
-
-| Target \|y\| | Grip-first | Equal weights | No damping |
-|---|---|---|---|
-| 0.30 | 2.3 mm / 15 mm / 2.1 rad/s | 5.2 mm / 5 mm / 2.1 rad/s | 0.2 mm / 0.2 mm / 2.2 rad/s |
-| 0.40 | 6.2 mm / 69 mm / 3.0 rad/s | 34 mm / 34 mm / 3.3 rad/s | 86 mm / 0.2 mm / 55 rad/s |
-| 0.60 | 10 mm / 256 mm / 4.6 rad/s | 180 mm / 115 mm / 68 rad/s | 1077 mm / 0.2 mm / 734 rad/s |
-| 1.00 | 12 mm / 650 mm / 6.9 rad/s | — | — |
+| −0.85 | 0.1 mm / 1.37 / 0 | 24 mm / 1.37 / 0 | 0.3 mm / 2.51 / 399 |
+| −0.95 (default) | 0.1 mm / 1.37 / 0 | 53 mm / 1.37 / 0 | 0.4 mm / 2.50 / 401 |
+| −1.00 | 0.1 mm / 1.37 / 0 | 55 mm / 1.37 / 0 | 0.5 mm / 2.53 / 406 |
+| −1.50 | 0.3 mm / 2.50 / 0 | 65 mm / 2.50 / 0 | 0.3 mm / 2.57 / 387 |
+| −3.00 | 0.3 mm / 2.57 / 0 | 91 mm / 2.50 / 0 | 0.2 mm / 2.51 / 373 |
 
 **How to explain the three columns:**
 
-1. **Grip-first.** The robot hangs at full stretch with its hands locked on
-   the bar. The pelvis stops at the edge of reach, so its error is just the
-   unreachable distance (220 mm for a −1.00 target). The elbows stop at
-   1.41–1.43 rad, just short of straight. Joint speeds stay low.
-2. **Equal weights.** Least squares splits the conflict, so the hands slide
-   off the bar. Past about 20 cm out of reach the joint speeds jump (59 rad/s)
-   and shoulders go past their limits.
-3. **No damping.** 1/σ → ∞. Each step `dt·q̇` is enormous and lands far
-   outside where the linearization holds, so the next step is worse still.
-   The elbows reach 4–11 rad (limit 2.09), which is bending backwards. The
-   hands end up 0.8–1.6 m from the bar. The pelvis error is a perfect 0.2 mm,
-   because the pelvis rows are the easy part of the Jacobian. This is the
-   "arms ripping out of their sockets" picture. **Priority alone doesn't save
-   you without damping.**
-4. **Sideways, grip-first's hand error is larger (up to 12 mm) than when
-   too low (0.3 mm).** Near the edge of reach the feedforward velocity is
-   badly approximated by the linearization, and the far shoulder is pushing
-   against its limit.
+1. **Ours.** The robot hangs at full stretch with its hands on the bar. The
+   pelvis stops at the edge of reach, so its error is just the unreachable
+   distance (170 mm for a −0.95 target). The elbows stop at the 1.30 lock.
+   Joint speeds stay low, there's no oscillation, and the size of the
+   impossible request doesn't matter.
+2. **`priority=false`.** Least squares splits the conflict between the
+   torso and the hands, so the hands slide off the bar, and further the
+   further away the target is.
+3. **`damping=false`.** The gain 1/σ is huge in the singular direction, so
+   each step overshoots and the next one swings back: the joints chatter
+   (about 400 reversals), and the next loop doesn't repeat (0.049 rad
+   off). The hands stay on only because the primary correction, the limit
+   rows and the speed cap are still there. In update 2, with no speed cap,
+   the same test reached about 900 rad/s and bent the elbows backwards.
+   **Priority alone doesn't save you without damping.**
 
-### 17.4 What each update 2 design choice buys (measured with it removed)
+### 17.4 What each design choice buys (measured with it removed)
 
 | Change | Without it |
 |---|---|
-| Grip before pelvis | hands 23–238 mm off the bar (z = −0.85 to −1.5) |
-| `N1 @` in front of `(J2 N1)#` | 6–10 mm grip leak (vs 0.3 mm) at z = −0.85 to −1.0 |
-| γ₂ = 0.05 for the pelvis (vs 0.02) | 88 rad/s, elbows bent backwards to 1.76 rad at z = −1.0 |
-| Pelvis error cap 0.10 m | 75 rad/s, 126 mm hand error at z = −1.5 |
-| Joint-limit push (`lamlim = 50`) | joints 4.5 rad past their limits at y = 0.40 |
+| Primary correction (`priority=true`) | hands 24–91 mm off the bar (target −0.85 to −3.0) |
+| Grip rows stacked into task t | torso 30–90 cm off, even in the normal muscle-up |
+| Waist rows | waist rides to its 0.52 limit pressing to support |
+| Damping | about 400 velocity reversals at straight arms; loops don't repeat |
+| Torso error cap `emax` | 226 velocity reversals in `side` |
+| Speed cap `vmax` | 8.9 rad/s and 1.8 mm grip error dragging the slider to −1.2/+0.6 |
+| Both caps | 66 rad/s, 304 reversals, hands 66 mm off at target −1.5 |
+| Joint limits as primary rows | joints pass their limits (update 2: up to 4.5 rad) |
 
 ---
 
 ## 18. Measured results
 
-The muscle-up, from `python3 report/check2.py`:
+The default muscle-up (bottom −0.78, top +0.19), one 13 s loop:
 
 | Metric | Value |
 |---|---|
-| Worst grip-point error | 1.7 mm |
-| Worst pelvis error | 5.8 mm (2.1 mm with equal weights, which have less damping) |
-| Fastest joint | 1.49 rad/s |
-| Joint-limit violations | none |
-| Closest to a limit | elbows −1.038 vs −1.047 (in the dip) |
-| Hand roll about the bar | about 187° per rep |
-| Cycle 2 vs cycle 1 | 0.0000 rad |
+| Worst grip-point error | 0.2 mm |
+| Worst torso error | 17.4 mm, only in z, while lowering into the hang (t = 12.9 s) |
+| Fastest joint | 2.30 rad/s |
+| Biggest one-step jump | 0.023 rad |
+| Velocity reversals | 0 |
+| Joint-limit overshoot | 0.0000 rad; no joint reaches a limit |
+| Elbows at the hang / support holds | 0.96 / 1.05 rad (straight 1.45, lock 1.30) |
+| Waist | at most 0.003 rad |
+| Loop 2 vs loop 3 | 0.0000 rad |
 
 What isn't modeled: forces, torques, dynamics (can 25 N·m shoulders lift the
 G1?), collisions with the bar, and finger contact.
@@ -1166,66 +1293,63 @@ Each of these is about a minute out loud. Say the bold sentence first.
 **"Walk us through your DOFs."**
 **35 total, 23 in the IK: 6 for the floating pelvis, 3 waist, and 7 per arm.**
 The other 12 are the legs. They appear in no task Jacobian, so we don't solve
-for them; they just follow their posture directly. The 14 finger joints are
-fixed angles. We specify 16 rows (5 per hand plus 6 for the pelvis), so the
-redundancy is 7: 3 in the waist and 2 per arm (elbow swivel and roll about
-the bar).
+for them; they just follow their joint goal. The 14 finger joints are fixed
+angles. We specify 10 grip rows, 6 torso rows and 3 waist rows, so 4 are
+left: 2 per arm (elbow swivel and roll about the bar), chosen by the joint
+goal.
 
 **"Walk us through how one hand is constrained."**
 **3 position constraints and 2 orientation constraints; roll about the bar is
 free.** We get the palm pose and Jacobian from our HW5 chain, shift to the grip
 point with `Jv − [r]× Jw`, and add the pelvis columns to get a 6×23 world
-Jacobian. The first three rows and `PHAND − p` give the position task. For
-orientation we take the hand axis `a` that should lie along the bar. `a × ŷ` is
-the small rotation that would align it. We keep only its x and z components
-with `PERP`, and the matching ω_x and ω_z Jacobian rows. Dropping the ω_y row
-is what leaves the roll free. The hands roll about 187° during a rep.
+Jacobian (Multiple Kinematic Chains). The first three rows and `e_p` give the
+position task. For orientation we take the hand axis `a` that should lie
+along the bar. `a × ŷ` is the small rotation that would align it. We keep
+only its x and z components with `PERP`, and the matching ω_x and ω_z rows.
+Dropping the ω_y row is what leaves the roll free.
 
 **"Walk us through one IK step."**
-**Grip first, then the pelvis in what's left, then posture in what's left of
-that.**
+**Solve everything with the joint goal in the null space, cap it, then
+correct the grip: the lecture's primary/secondary formula.**
 
-1. Build the 10 grip rows and the 6 pelvis rows.
-2. The references are λe for the grip, and the spline velocity plus capped λe
-   for the pelvis.
-3. Solve the grip with a weighted, damped pseudo-inverse.
-4. Compute the grip's null-space projector N1.
-5. Solve for the pelvis motion the grip step hasn't already delivered, using
-   `(J2 N1)#`, and project it with N1 again.
-6. Add the posture and joint-limit push through the null space of all 16
-   rows.
-7. Integrate the pelvis position, the pelvis rotation (an exact rotation about
-   ω), and the joints.
+1. Build the grip rows (primary) and the torso and waist rows. Each reference
+   is `ẋ_d + λ e`, with the error stored last tick; the torso error capped.
+2. Secondary: `q̇_s = J_t† ẋ_rt + (I − J_t† J_t) q̇_goal`, every inverse damped.
+3. Scale `q̇_s` down if anything in it is faster than 2.5.
+4. Primary: `q̇_c = J_p† (ẋ_rp − J_p q̇_s) + q̇_s`.
+5. If a joint would pass its limit, add a primary row holding it on the
+   limit, and solve again.
+6. Integrate the pelvis position, the pelvis rotation (an exact rotation
+   about ω), and the joints; run forward kinematics and store the error.
 
 **"Walk us through what happens at a singularity."**
-**When the pelvis target is too low, the arms straighten and the IK can no
-longer lower the pelvis without moving the hands.** In our terms `J2 N1` loses
-rank: its smallest σ drops to 0.006, in the pelvis-z direction. Damping turns
-1/σ into σ/(σ² + γ²), so the gain in that direction goes to 0 instead of
-infinity. The grip is level 1, so the hands stay on the bar at 0.3 mm. The
-pelvis just stops at z ≈ −0.78, and the elbows stop at 1.42, short of straight.
-With our old equal weights the hands slide 13–24 cm off the bar. With no
-damping, joints hit about 900 rad/s and the elbows bend backwards.
+**When the pelvis target is too low, the arms straighten and the pelvis can
+no longer go lower without the hands leaving the bar.** In our terms `J_t`
+loses rank: its smallest σ drops to 0.006. Damping turns 1/σ into
+σ/(σ² + γ²), so the gain in that direction goes to 0 instead of infinity.
+The primary correction puts the hands back on the bar (0.1 mm). The pelvis
+just stops at z ≈ −0.78, and the elbows stop at the 1.30 lock. With one
+solve and all rows equal, the hands slide 5–9 cm off the bar. With no
+damping, the joints chatter.
 
 **"Walk us through the trajectory."**
-**Only the pelvis is planned: position, pitch, and a leg posture, through four
-waypoints.** The waypoints are hang, pull, dip, and support, over a 12 s
-loop. The splines are cubic Hermite, with Catmull–Rom velocities at the
-interior knots and zero velocity at the holds. The trajectory hands the IK
-pd, vd, Rd = Roty(pitch), wd = ŷ·pitch_dot, and qnom. The spline velocities
-are feedforward; pd and Rd give the feedback error.
+**Only the pelvis is planned: position, orientation, and the leg posture,
+through keyframes.** The muscle-up keyframes are hang, pull, dip and
+support, over a 13 s loop. Each field is a cubic spline, with the average
+velocity at interior knots and zero velocity at the holds. The scenario
+hands the IK `p_d, v_d, R_d, ω_d`, the grip targets and `q_goal`. The
+spline velocities are feedforward; `p_d` and `R_d` give the feedback error.
 
-**"Why weighted, and why damped?"**
-**Weighted decides which joints do the work. Damped keeps the speeds finite
-near singularities.** We weight the waist at 0.15, so it costs about 44×
-more and the arms do the pulling. Damping adds γ²I before the inverse, which
-caps the gain at 1/(2γ). Grip γ = 0.02: the grip Jacobian always has full rank,
-because the pelvis columns are in it. Pelvis γ₂ = 0.05: that's where the
-singularity lives.
+**"Why damped? And why no weights?"**
+**Damped keeps the speeds finite near singularities; we don't need weights
+because the waist has its own task rows.** Damping adds γ²I before the
+inverse, which caps the gain at 1/(2γ). γ_p = 0.02 on the grip: the grip
+Jacobian always has full rank, because the pelvis columns are in it.
+γ_t = 0.05 on task t, as in Set 7: that's where the singularity is.
 
 **"How does it start?"**
 **Newton–Raphson onto the bar.** It's the same step with λ = 1/dt, so
-Δq = J# e, run 200 times from an arms-up guess. The guess picks the solution
+Δq = J† e, run 300 times from an arms-up guess. The guess picks the solution
 branch.
 
 ---
@@ -1236,11 +1360,11 @@ branch.
 
 1. *How many DOFs?* 35 = 6 floating + 29 actuated (12 legs, 3 waist, 14 arms).
    The IK solves for 23 (no legs). The fingers (14) aren't in the IK.
-2. *How many do you specify?* 16 (10 grip + 6 pelvis). 7 are left over.
+2. *How many do you specify?* 19 in `mode=full` (10 grip + 6 torso + 3
+   waist). 4 are left over.
 3. *Are they all needed?* The 12 legs aren't. They're decoupled (zero columns
-   in every task), so they're out of the solve and follow their posture
-   directly. The 23 that matter are the pelvis, waist, and arms. Locking the waist made the shoulder rolls
-   hit their limits.
+   in every task), so they're out of the solve and follow their joint goal.
+   The 23 that matter are the pelvis, waist, and arms.
 4. *Why does the pelvis need DOFs if it isn't actuated?* Because it moves.
    The hands are fixed, so moving the pelvis is how the body moves. We
    integrate it and broadcast its TF.
@@ -1257,50 +1381,54 @@ branch.
    `PERP = [[1,0,0],[0,0,1]]`.
 9. *Why does `a × ŷ` have only 2 components?* It's perpendicular to ŷ, so
    its y component is always 0.
-10. *Why not constrain all 6?* The hand has to roll about 187° over the bar
-    during the turnover.
+10. *Why not constrain all 6?* The hand has to roll over the bar during the
+    turnover.
 11. *Why the `GRIP` offset?* The bar sits at the base of the fingers, not at
     the palm-frame origin. We use `p + R·GRIP` and `Jv − [r]× Jw`.
 
-**Tasks and priority**
+**Primary and secondary**
 
-12. *Do the tasks have equal weight?* No: grip > pelvis > posture. Update 1
-    was equal weight. They give the same answer when everything is reachable
-    and differ only when the tasks conflict.
-13. *Write the formula.* `q̇ = J1#ẋ1 + N1(J2N1)#(ẋ2 − J2J1#ẋ1) + (I − J12#J12)q̇_sec`.
-14. *What does N1 mean physically?* The motions that leave both grips
-    unchanged: moving the body while the hands stay on the bar.
-15. *Are the joint weights task weights?* No. They're on the columns (DOFs)
-    and decide which joints move. Priority is on the rows (tasks).
-16. *Why can a joint still exceed a limit?* The push is level 3. It can't
-    override motion that a primary task demands.
+12. *Write the formulas.* `q̇_s = J_t†ẋ_rt + (I − J_t†J_t)q̇_goal`, then
+    `q̇_c = J_p†(ẋ_rp − J_p q̇_s) + q̇_s` (GI §3).
+13. *What's in the primary?* The 10 grip rows, plus a row for any joint
+    that would pass its limit this step.
+14. *What does `I − J_t† J_t` mean physically?* The motions that change none
+    of the task rows: moving the arms (elbow swivel, roll about the bar)
+    while the hands, torso and waist stay put.
+15. *Do the tasks have equal weight?* No: the grip wins. With everything
+    reachable the correction is zero and it makes no difference; when they
+    conflict, the correction puts the hands back and the torso gives.
+16. *Why can't the torso pull the hands off?* Whatever `q̇_s` does to the
+    hands, the correction undoes: `J_p q̇_c ≈ ẋ_rp`.
 
-**Singularities and damping**
+**Singularities, damping, caps**
 
-17. *What's the singularity?* A straight arm. `J2 N1` loses rank in pelvis z
-    (σ goes to 0.006).
-18. *What happens when the target is too low?* The hands stay at 0.3 mm. The
-    pelvis stops at −0.78 and the elbows at 1.42, with speeds of 2 rad/s or
-    less.
+17. *What's the singularity?* A straight arm. `J_t` loses rank (σ goes to
+    0.006).
+18. *What happens when the target is too low?* The hands stay at 0.1 mm. The
+    pelvis stops at −0.78 and the elbows at 1.30, with speeds of 1.4 rad/s.
 19. *Damping in SVD terms?* 1/σ becomes σ/(σ² + γ²). The max gain is
     1/(2γ), and the gain goes to 0 as σ → 0.
 20. *Why two γ?* The grip Jacobian is never singular, because it includes
-    the pelvis columns. The pelvis level is where the singularity is.
+    the pelvis columns, so γ_p = 0.02 keeps it nearly exact. Task t is where
+    the singularity is, so γ_t = 0.05 (Set 7).
 21. *Why the error cap?* λe grows with the distance to an impossible target.
-    The cap limits the request to 2 m/s.
-22. *What does damping cost?* Accuracy: the pelvis lags 5.8 mm vs 2.1 mm,
-    and 15 mm at 0.30 m sideways.
+    The cap limits the feedback to 2 m/s. 0.10 is the largest value that
+    doesn't oscillate (§12.2).
+22. *Why the speed cap?* Near a singularity one step can be too big for the
+    linearization, and the hands slip. 2.5 is just above the normal
+    motion's 2.30 peak, so it never acts then.
+23. *What does damping cost?* Accuracy: the torso lags up to 17 mm near the
+    straight-arm hang.
 
 **Mechanics**
 
-23. *λ?* 20 /s. The error decays as `e^(−λt)`, a 50 ms time constant.
-24. *Feedforward vs feedback?* Feedforward is the spline velocity (zero for
-    the grip, since the bar is still). Feedback is `λe`.
-25. *Why `Rotn` for the pelvis?* It's the exact rotation about a constant ω,
+24. *λ?* 20 /s. The error decays as `e^(−λt)`, a 50 ms time constant.
+25. *Feedforward vs feedback?* Feedforward is the spline velocity `ẋ_d` (zero
+    for a still bar). Feedback is `λe`.
+26. *Why `Rotn` for the pelvis?* It's the exact rotation about a constant ω,
     so R stays orthonormal.
-26. *How is the start found?* Newton–Raphson: λ = 1/dt gives Δq = J# e.
-27. *Why Catmull–Rom?* So the motion flows through the interior knots. The
-    holds get zero velocity.
+27. *How is the start found?* Newton–Raphson: λ = 1/dt gives Δq = J† e.
 28. *Who publishes the link transforms?* We publish `world → pelvis`;
     `robot_state_publisher` turns `/joint_states` into everything below it.
 29. *What's missing from the model?* Dynamics and torques, collisions, and
@@ -1312,23 +1440,27 @@ branch.
 
 | Symbol | Value | Meaning | Code |
 |---|---|---|---|
-| x | 23 | `[v, ω, 17 upper-body joints]`, what the IK solves | `x` in `step()` |
+| N | 23 | IK unknowns: pelvis (6) + 17 upper-body joints | `N` in `robot.py` |
+| `q_c`, `p_c`, `R_c` | 29, 3, 3×3 | joint command, pelvis position and orientation | `self.qc`, `self.pc`, `self.Rc` |
+| `q̇_c` | 23 | `[v, ω, 17 upper-body joints]`, what the IK solves | `qcdot` |
 | q̇ | 35 | `[v, ω, 29 joints]`, returned and published | `qdot` |
-| J1, e1 | 10×23, 10 | grip task | `tasks()` → `Jgrip, egrip` |
-| J2, e2 | 6×23, 6 | pelvis task `[I 0]` | `tasks()` → `Jpel, epel` |
-| N1 | 23×23 | grip null-space projector | `step()` |
+| `J_p`, `ẋ_rp` | 10×23 (+ lock rows) | primary: grip + joint limits | `Jp`, `xrp` |
+| `J_t`, `ẋ_rt` | 19×23 | task t: primary + torso + waist | `Jt`, `xrt` |
+| `e` | | error stored last tick: grip (10), torso (6) | `self.err` |
+| `q̇_goal`, `q_goal` | 23, 29 | joint goal velocity, joint goal | `qgdot`, `qgoal` |
+| `q̇_s` | 23 | secondary motion | `qsdot` |
+| `J†` | | damped inverse `Jᵀ(JJᵀ + γ²I)⁻¹` (`J_Dinv`) | `dinv(J, gamma)` |
 | λ | 20 /s | task feedback gain | `self.lam` |
-| λ_s | 5 /s | posture gain | `self.lams` |
-| λ_lim | 50 /s | joint-limit push gain (0.15 rad band) | `self.lamlim` |
-| γ | 0.02 | grip damping | `self.gamma` |
-| γ₂ | 0.05 | pelvis damping | `self.gamma2` |
-| e_max | 0.10 m | pelvis feedback error cap | `self.emax` |
-| W | 1; waist 0.15 | joint weights (columns) | `self.W` |
+| λ_s | 5 /s | joint goal gain | `self.lams` |
+| `kgoal` | 3 / 1 / 0.1 / 0 / 1 | joint goal gain multiple: shoulder roll / yaw / elbow / shoulder pitch / rest | `KROLL`, `KYAW`, `KELBOW` |
+| γ_p | 0.02 | primary damping | `self.gamma` |
+| γ_t | 0.05 | task t damping | `self.gammat` |
+| e_max | 0.10 m / rad | torso feedback error cap | `self.emax` |
+| v_max | 2.5 | speed cap on `q̇_s` | `self.vmax` |
 | dt | 0.01 s | step / timer period | `self.dt` |
-| `GRIP` | (0.062, ∓0.038, 0) | palm → grip point | `g1.py` |
-| `GRIPAXIS` | −z (left), +z (right) | palm axis along the bar | `g1.py` |
-| `PERP` | `[[1,0,0],[0,0,1]]` | keeps the x, z rows | `g1.py` |
-| `PHAND` | bar ± 0.22 ŷ | hand spots | `g1.py` |
+| `GRIP` | (0.062, ∓0.038, 0) | palm → grip point | `robot.py` |
+| `GRIPAXIS` | −z (left), +z (right) | palm axis along the bar | `robot.py` |
+| `PERP` | `[[1,0,0],[0,0,1]]` | keeps the x, z rows | `robot.py` |
 
 
 ---
@@ -1337,26 +1469,29 @@ branch.
 # Part II: The Final Version (`muscleup/`)
 
 Everything here uses only what we did in class: our HW5 `KinematicChain`,
-the weighted, damped pseudo-inverse, a primary task with extra rows (HW7
-P2b), secondary tasks in the null space (HW7 P2c joint centering, HW7 P3c
-"keep the elbow bent"), and `goto`/`spline` keyframes. The ROS package is
+the hand Jacobians combined with the floating base (Multiple Kinematic
+Chains), the damped inverse (GI §1.5), the primary + secondary formula
+(GI §3), a joint goal as the secondary (GI §3.3, Set 7 2(c) joint centering,
+Set 7 3(c) "keep the elbow bent"), extra task rows (Set 7 2(b)),
+Newton–Raphson for the start (IK §1), and `spline` keyframes. The ROS package is
 now called `muscleup`. Updates 1 and 2 are in `archive/`.
 
 ## 22. What changed, in one table
 
 | Problem in update 2 | Fix | Result |
 |---|---|---|
-| The body hung with its center of mass up to **18.8 cm behind the bar**. The hands roll freely on the bar, so they can't hold that (it needs 67 N·m about the bar; the wrists are rated 5 N·m). A real robot would swing. | New pelvis waypoints: x = −0.03 / −0.11 / −0.10 / −0.09 (hang / pull / dip / support), with the legs piked forward as a counterweight at the top | center of mass within 2.4 cm of the bar's vertical plane through the whole muscle-up |
-| **Elbows drifted out into a "chicken wing"** (16–21 cm out, shoulder roll up to 2.22 against a 2.25 limit). Nothing controlled the arm's 7th DOF. | Joint center for the **shoulder roll** (tucked, 0.20 rad) in the secondary task | elbows 4–8 cm out; shoulder roll 0.04…0.56; no joint reaches a limit in the muscle-up |
+| The body hung with its center of mass up to **18.8 cm behind the bar**. The hands roll freely on the bar, so they can't hold that (it needs 67 N·m about the bar; the wrists are rated 5 N·m). A real robot would swing. | New pelvis waypoints: x = −0.03 / −0.11 / −0.10 / −0.09 (hang / pull / dip / support), leaning back to pull and forward in support | center of mass within 2.4 cm of the bar's vertical plane through the whole muscle-up |
+| **Elbows drifted out into a "chicken wing"** (16–21 cm out, shoulder roll up to 2.22 against a 2.25 limit). Nothing controlled the arm's 7th DOF. | Joint goal for the **shoulder roll** (tucked, 0.20 rad) in the secondary task | no joint reaches a limit in the normal muscle-up |
 | **Joints could pass their limits**: update 2's limit push was the lowest priority | Joint limits are **rows added to the primary task** | 0.0000 rad overshoot in every case |
 | Past full extension the elbow could **bend backwards** (URDF limit 2.09; straight is 1.45) | Elbow limit set to **1.30 rad** (99.7 % of reach) | never past straight |
-| After the arms had been straight, they **stayed straight** and the robot came back on a different arm configuration | Elbow joint center **bent** (0 rad) with a small weight (HW7 P3c) | recovers in 0.05–0.14 s; every loop repeats exactly |
-| After full extension the forearm "unwound" (wrist roll 1.67 → 0.17) | Wrist joint centers at their muscle-up values (roll ±1.2, pitch −0.45) instead of 0 | same as above |
-| A near-singular torso request made big fast steps and the hands slipped (up to 5 cm with `mode=height`) | Torso task capped at 2.5 rad/s; grip null space computed (almost) undamped | hands ≤ 1.3 mm in every case |
+| After the arms had been straight, they **stayed straight** and the robot came back on a different arm configuration | Elbow joint goal **bent** (0 rad) with a small gain (Set 7 3(c)) | recovers; every loop repeats exactly |
+| After full extension the forearm "unwound" (wrist roll 1.67 → 0.17) | Wrist joint goals at their muscle-up values (roll ±1.2, pitch −0.45) instead of 0 | same as above |
+| Update 2 used a **weighted** pseudo-inverse and a three-level priority, neither of which was taught | The lecture's primary + secondary (GI §3) with damped inverses only; the waist is held straight by 3 task rows instead of a weight | normal torso lag 17.4 mm (was 11.1 mm); everything else the same or better |
+| An impossible torso target asked for unbounded speed; near a singularity big steps made the hands slip | Torso error cap `emax` = 0.10 and speed cap `vmax` = 2.5 (§12.2) | hands ≤ 0.9 mm in every case, no oscillation |
 
 What did **not** change: the 5-row grip with free roll about the bar, the
-floating base, the 6×23 hand Jacobian, the weighted damped pseudo-inverse,
-grip-before-torso priority, the keyframe splines, the 100 Hz node.
+floating base, the 6×23 hand Jacobian, damping, the grip winning over the
+torso, the keyframe splines, the 100 Hz node.
 
 ---
 
@@ -1365,7 +1500,8 @@ grip-before-torso priority, the keyframe splines, the 100 Hz node.
 Everything is in [`commands.md`](commands.md): one `ros2 launch` per case
 (`case:=extend_low`, `case:=asym`, ...).
 
-The offline check prints, for one loop of the case:
+The numbers in this guide come from running the same `G1` and scenarios
+offline (no ROS), and recording, for one loop of the case:
 
 * **hands on the bar**: worst grip error per hand;
 * **torso**: how far it fell short, per component;
@@ -1374,6 +1510,9 @@ The offline check prints, for one loop of the case:
 * **arm out of reach**: which arm went straight first (elbow at 1.30);
 * **recovery**: how long after the torso target comes back in range the
   torso is within 10 mm again; whether the next loop repeats exactly.
+
+While running live, the terminal prints the first joint per arm that
+reaches a limit, and when an arm goes straight.
 
 ---
 
@@ -1388,7 +1527,7 @@ The offline check prints, for one loop of the case:
    COM stayed over the bar. The fix lives entirely in the waypoints, so the
    IK didn't need a COM task.
 2. **The arms rode their limits.** Each arm has 7 joints for 5 grip
-   constraints, and nothing chose the spare motion (posture weight 0 on
+   constraints, and nothing chose the spare motion (posture gain 0 on
    the shoulders and elbows). Newton–Raphson landed on a branch with the
    elbows flared out, the shoulder roll at 2.22 (limit 2.25) and an elbow
    0.009 rad from its limit. Only the lowest-priority push held them.
@@ -1400,36 +1539,51 @@ The offline check prints, for one loop of the case:
 
 ## 25. The final IK
 
-`muscleup/ik.py`, `G1.step()`. Same structure as update 2:
+`muscleup/ik.py`, `G1.step()` and `G1.solve()`. Every formula is from the
+lecture notes (Part I, §8–14 has the details):
 
 ```
-qdot = J1# xr1  +  N1 (J2 N1)# (xr2 - J2 J1# xr1)  +  N12 qsdot
-J#   = W (JW)^T [(JW)(JW)^T + gamma^2 I]^-1           weighted, damped
-N1   = I - J1# J1          N12 = null space of tasks 1 and 2
+ẋ_r  = ẋ_d + λ e(t_{k−1})                          reference          (IK §3.2)
+J†   = Jᵀ (J Jᵀ + γ² I)⁻¹                           damped inverse     (GI §1.5)
+q̇_s  = J_t† ẋ_rt + (I − J_t† J_t) q̇_goal            secondary          (GI §3)
+q̇_c  = J_p† (ẋ_rp − J_p q̇_s) + q̇_s                  primary correction (GI §3)
+q̇_goal = λ_s · kgoal · (q_goal − q)                   joint goal         (GI §3.3)
 ```
 
-| | Task | Rows | Damping |
+| | Rows | In | Damping |
 |---|---|---|---|
-| 1 | **grip**: each hand to its own target point (3) + axis along the bar (2) | 10 | 0.02 |
-| 1 | **joint limits**: a joint that would cross a limit this step must land exactly on it | 0–17 | (same) |
-| 2 | **torso**: only the pelvis components the mode prescribes | 1–6 | 0.05 |
-| — | **posture** (secondary): joint centers for waist, wrists, legs, shoulder roll, elbow; free torso components back to their waypoints | null space | — |
+| **grip**: each hand to its own target point (3) + axis along the bar (2) | 10 | primary and task t | γ_p = 0.02 |
+| **joint limits**: a joint that would cross a limit this step lands exactly on it | 0–17 | primary and task t | (same) |
+| **torso**: only the pelvis components the mode prescribes | 1–6 | task t | γ_t = 0.05 |
+| **waist straight** | 3 | task t | (same) |
+| **joint goal**: wrists, shoulder roll (elbows in), shoulder yaw, elbow bent; free torso components back to their waypoints | null space | secondary | — |
 
-**Joint limits as task rows.** Solve; predict `q + dt·qdot`; for each
-joint that would land past a limit, add a row `e_iᵀ` to task 1 with
-`xr = (limit − q_i)/dt`; solve again (at most 8 times). It's the same idea
-as HW7 P2b's extra task row `J7 = [0.5 0 1 0 0 0 0]`, with the row picking
-out one joint. Being in task 1, it ranks with the grip, above the torso.
-The joint lands exactly on its limit and the torso works around it. Each
-step starts with no rows, so a joint leaves its limit as soon as nothing
-pushes it there. The legs aren't in any task, so they are simply clipped.
+**Why this structure.** When everything is reachable, `q̇_s` already meets
+the grip and the correction is zero. When the torso is out of reach, the
+correction puts the hands back, so only the torso gives (§11.3). With
+`priority=false` there's no correction (one solve, all rows equal).
 
-**The elbow limit is 1.30, not the URDF's 2.09.** The arm is straight at
-1.45: past that it bends backwards. And not 1.45 exactly: at the
-singularity the elbow has no effect on the reach, so an elbow stopped
-there would never bend again.
+**What changed from update 2, and why.** Update 2 solved the torso inside
+the grip's null space with a *weighted* pseudo-inverse (waist weight 0.15)
+and a three-level priority. Weighted inverses weren't covered in class, so
+the final uses only the lecture's formulas:
 
-**The torso mode** (`mode:=`) picks which rows of `[I6 0]` are in task 2:
+* the weights' job (keep the waist straight) is now 3 waist rows in task t;
+* the priority is the GI §3 primary + secondary, with the grip as primary.
+
+The cost is a little torso tracking: the normal muscle-up's worst torso
+error went from 11.1 mm to 17.4 mm (still only near the straight-arm hang).
+The hands, the limits and every out-of-reach behavior are the same or
+better.
+
+**Joint limits as primary rows.** Solve; predict `q + dt·q̇_c`; for each
+joint that would land past a limit, add a row `e_iᵀ` to the primary with
+`ẋ_r = (limit − q_i)/dt`; solve again (at most 8 times). It's Set 7 2(b)'s
+extra task row, with the row picking out one joint. Being in the primary, it
+ranks with the grip, above the torso. The legs aren't in any task, so they
+are simply clipped. Details in §13.2; why the elbow stops at 1.30 too.
+
+**The torso mode** (`mode:=`) picks which rows of `[I₆ 0]` are in task t:
 
 | Mode | Prescribed | Free |
 |---|---|---|
@@ -1438,29 +1592,32 @@ there would never bend again.
 | `upright` | x z pitch yaw | sideways y, roll |
 | `height` | z | everything else |
 
-Free components are pulled back toward their waypoint values by the
-secondary task, so they move when the grips need them and come back when
-they don't.
+Free components are pulled back toward their waypoint values by the joint
+goal, so they move when the grips need them and come back when they don't.
 
-**The secondary task** is HW7 P2c's joint centering,
-`qsdot = lams · w · (q_center − q)`, projected into the null space of tasks
-1 and 2, so it can't disturb the hands or the torso. The centers and
-weights `w`:
+**The joint goal** (§13.1):
 
-| Joint | Center | Weight | Why |
+| Joint | `q_goal` | Gain × λ_s | Why |
 |---|---|---|---|
-| waist, legs | 0 / the waypoint's hip and knee | 1 | stand straight; legs follow the keyframes |
+| waist, legs | 0 / the keyframe's hip and knee | 1 | stand straight; legs follow the keyframes |
 | wrist roll, pitch | ±1.2, −0.45 | 1 | where they sit in a clean muscle-up |
 | **shoulder roll** | **0.20** (tucked) | 3 | picks the elbow position on its swivel circle (section 31) |
-| **elbow** | **0** (bent 90°) | 0.1 | HW7 P3c: bend again after being straight |
-| other shoulder joints | — | 0 | left to the tasks |
+| shoulder yaw | 0 | 1 | stops the upper arm twisting |
+| **elbow** | **0** (bent 90°) | 0.1 | as Set 7 3(c): bend again after being straight |
+| shoulder pitch | — | 0 | left to the tasks |
 
-**The speed cap.** When the torso target is out of reach near a
-singularity, `(J2 N1)#` can still ask for a big step. A 6 rad/s step is
-far outside where the linearization holds, and the hands moved (50 mm in
-`reach mode=height dz=0.4`). Capping the torso task's motion at 2.5 rad/s
-fixes it. Normal motion is far below the cap (the muscle-up peaks at
-1.6 rad/s).
+**The two caps** (full explanation, sweeps and alternatives in §12.1–12.2;
+this is the short version to say out loud):
+
+| Cap | What it does | Why we need it | Why this value |
+|---|---|---|---|
+| `emax = 0.10` m / rad | the torso error fed back is at most 0.10, so the feedback asks for at most λ·0.10 = 2 m/s | an impossible target makes λe grow without bound; without the cap the joints oscillate (226 reversals in `side`) | largest value with no oscillation (0.15 oscillates); the normal muscle-up's error is only 17 mm, so it never acts there |
+| `vmax = 2.5` | after the secondary solve, scale all of `q̇_s` down so nothing is faster than 2.5 (joints rad/s, pelvis m/s and rad/s); the grip correction is added after | near straight arms one step can be too big for the linearization and the hands slip (8.9 rad/s, 1.8 mm on a big slider drag) | just above the normal muscle-up's own 2.30 peak, so it never acts there; lower values make the normal motion lag (48 mm at 1.5) |
+
+Both caps are our additions; the homework never asked for an unreachable
+target. Turn both off and an `extend_low` target of −1.5 gives 66 rad/s, 304
+reversals and the hands 66 mm off the bar. Raising the damping instead
+(γ_t = 0.1) would make the normal motion lag 34 mm and still reach 7 rad/s.
 
 ---
 
@@ -1479,28 +1636,29 @@ t 11–16  a pull-up and lower: does the normal motion resume?
 | Question | Measured |
 |---|---|
 | Hands on the bar? | yes: worst 0.1 mm |
-| What gives way? | the torso: it stops 170 mm short, almost all in z (x 7 mm) |
-| What do the arms do? | both go straight together (t = 3.57, elbows at the 1.30 limit) |
-| Joints jump? | no: max 0.014 rad in one step, 1.36 rad/s |
+| What gives way? | the torso: it stops 170 mm short, almost all in z (x 8 mm) |
+| What do the arms do? | both go straight together (t = 3.64, elbows at the 1.30 limit) |
+| Joints jump? | no: max 0.014 rad in one step, 1.37 rad/s |
 | Oscillate? | no: 0 velocity reversals |
 | Any limit crossed? | no (0.0000) |
 | Recovery? | the torso is back within 10 mm **0.14 s** after the target is in reach again |
 | Resumes smoothly? | yes: the pull-up afterwards is the normal one, and the next loop repeats exactly |
 
-**Why it behaves:** the grip is task 1, so only the torso can give. At
-straight arms `J2 N1` loses rank in the pelvis z direction (σ → 0). The
-damping turns the gain 1/σ into σ/(σ² + γ²) → 0, so the IK stops asking,
-and the cap keeps the request finite. The elbow limit stops the arm just
-short of straight, so it can bend again. The elbow center makes sure it
-does.
+**Why it behaves:** the grip is the primary, so only the torso can give.
+At straight arms `J_t` loses rank (σ → 0.006). The damping turns the gain
+1/σ into σ/(σ² + γ²) → 0, so the secondary stops asking, the caps keep the
+request finite, and the primary correction holds the hands. The elbow limit
+stops the arm just short of straight, so it can bend again. The elbow joint
+goal makes sure it does.
 
-**With a switch changed** (`commands.md`, section 4):
+**With a switch changed** (add it to the launch command, e.g.
+`case:=extend_low priority:=false`):
 
 | Case | Result |
 |---|---|
-| `target=-1.5` (72 cm out of reach) | hands 0.4 mm, 2.9 rad/s, no oscillation, recovery 0.05 s: the size of the error doesn't matter |
-| `priority=false` (update 1's equal weights) | hands **81 mm off the bar**, 41 rad/s, 0.41 rad jumps, 274 velocity reversals: least squares splits the error between the hands and the torso |
-| `damping=false` | hands stay on (0.3 mm, thanks to the limit rows and the cap), but the joints **chatter** (591 velocity reversals) and the loop doesn't repeat. Same lesson as HW7 P3: without damping, a singularity makes the joints oscillate |
+| `target:=-1.5` (72 cm out of reach) | hands 0.3 mm, 2.5 rad/s (at the speed cap), no oscillation, recovery 0.47 s: the size of the error doesn't matter |
+| `priority:=false` (no primary correction: one solve, all rows equal, like update 1) | hands **53 mm off the bar**: least squares splits the error between the hands and the torso |
+| `damping:=false` | hands stay on (0.4 mm, thanks to the correction, the limit rows and the caps), but the joints **chatter** (401 velocity reversals) and the next loop doesn't repeat (0.049 rad off). Same lesson as Set 7 3: without damping, a singularity makes the joints oscillate |
 
 ---
 
@@ -1511,17 +1669,18 @@ pushed up to 0.40, past arm lockout; hold; back to support; lower. The legs
 straighten while pressing (hip −0.4), so the piked thighs don't pass
 through the bar on the way back.
 
-* Hands 0.3 mm. The torso stops 145 mm short (z).
-* Both arms go straight together (t = 7.37), and the waist pitch reaches
-  its limit (0.52) as the body leans to get higher.
-* No limit crossed, no jump (0.029 rad), no oscillation.
-* Recovers: back within 10 mm **0.11 s** after the target returns; the
-  lowering is the normal one and the next loop repeats exactly.
+* Hands 0.2 mm. The torso stops 207 mm short (z): the pelvis stays at
+  +0.19.
+* Both arms go straight together (t = 7.44). The waist stays straight
+  (0.008 rad): its task rows keep it from folding to gain height.
+* No limit crossed, no jump (0.025 rad), 2.5 rad/s, one velocity reversal.
+* Recovers: back within 10 mm **0.56 s** after the target comes back under
+  +0.21; the lowering is the normal one and the next loop repeats exactly.
 
-Without the bent-elbow center this case did **not** recover: after the
+Without the bent-elbow goal this case did **not** recover: after the
 press the arms stayed straight (elbow 1.30 instead of 0.25), and the
 robot held support with its shoulders and wrists instead. The lowering
-then ran up to 105 mm off. That's what the HW7 P3c-style elbow task is for.
+then ran up to 105 mm off. That's what the Set 7 3(c)-style elbow goal is for.
 
 ---
 
@@ -1529,36 +1688,34 @@ then ran up to 105 mm off. That's what the HW7 P3c-style elbow task is for.
 
 **`side`** (top of the pull, pelvis slid 0.40 m left, then right):
 
-* Sliding left, the **right** arm (the far one) goes straight first
-  (t = 7.14); sliding right, the left one does (t = 11.68). The left wrist
-  roll reaches its limit even earlier (t = 4.35), but it doesn't stop the
-  motion: the limit row holds it and the other joints take over.
-* The torso stops 100 mm short sideways; hands ≤ 1.3 mm.
-* The sweep from far left to far right is the hardest moment (3.4 rad/s);
-  still no limit crossed, no oscillation, recovery 0.09 s.
+* The wrist rolls reach their limits; the limit rows hold them and the
+  other joints take over. No elbow locks.
+* The torso stops 158 mm short sideways; hands 0.5 mm.
+* The sweep from far left to far right is the hardest moment (3.0 rad/s);
+  still no limit crossed and no oscillation.
 
 **`swing`** (pelvis 0.35 m in front of / behind the bar at the hang): the
-shoulder pitches reach their limits first, and then both arms go straight.
-The torso stops 50 mm short. Hands 0.2 mm.
+shoulder pitches reach their limits, and both arms go straight (t = 7.17).
+The torso stops 107 mm short (x 81 mm, z 70 mm). Hands 0.1 mm.
 
 **`twist`** (pelvis yaw ±1.6 rad at the top of the pull): the torso still
-follows (4 mm). To do so, the right shoulder yaw reaches its limit (turning
-left), then the right arm goes straight; mirrored when turning right.
-Hands 0.6 mm.
+follows (20 mm). To do so, the wrist pitches reach their limits. Hands
+0.5 mm, 2.6 rad/s.
 
 ---
 
 ## 29. Two grips, one torso: uneven bars and asymmetric grips
 
 The grip task already takes a separate target for each hand, and each
-hand's 5 rows are separate rows of task 1. So two grips just means two
+hand's 5 rows are separate rows of the primary. So two grips just means two
 different targets against the one shared floating torso. Nothing in the IK
 changes. The bars are drawn from the targets: one short bar per hand when
 the heights differ.
 
 **`uneven`** (right bar 0.20 m higher; torso mode `upright`): hang,
-pull-up, lower. Hands 0.2 mm, torso 6.5 mm. The free components do what
-you'd expect: the pelvis shifts 70 mm toward the high bar and rolls 4°.
+pull-up, lower. Hands 0.2 mm, prescribed torso components 12 mm. The free
+components do what you'd expect: the pelvis shifts up to 100 mm toward the
+high bar and rolls up to 16°. With `dz:=0.35`: hands 0.3 mm, torso 60 mm.
 
 **`asym`**, the instructor's experiment:
 
@@ -1566,20 +1723,21 @@ you'd expect: the pelvis shifts 70 mm toward the high bar and rolls 4°.
    wider, pelvis at z = −0.62 (bent-arm hang). Everything is met.
 2. **Increase the asymmetry** (right grip raised toward +0.45 m):
    * the **right arm limits first**: it goes straight when its grip is
-     **0.18 m** up (t = 2.21);
-   * from then on the torso gives way. At the worst it is **278 mm
-     higher and 79 mm closer to the high hand** than commanded, and its
-     orientation holds (roll 0.2°). The orientation rows can still be
-     met; the height can't;
-   * the **left arm** absorbs it: its elbow bends from 0.25 to −0.75 as
-     the body is hauled up toward the right grip;
-   * the waist barely moves (0.08 rad), because its weight makes it
-     "expensive";
-   * the hands stay on (≤ 0.4 mm).
-3. **Change the torso target instead** (pelvis lowered to z = −0.85): again
-   the **right** arm goes straight first (pelvis at −0.67), and the left
-   arm stays bent (elbow 0.25).
-4. Both times it recovers (0.09 s) and the next loop repeats exactly.
+     **0.20 m** up (t = 2.37);
+   * from then on the torso gives way. At the worst it is **272 mm
+     higher and 105 mm closer to the high hand** than commanded (60 mm in
+     x), and its orientation mostly holds (roll 2.6°). The orientation
+     rows can still be met; the height can't;
+   * the **left arm** absorbs it: its elbow bends further (−0.30 → −0.60)
+     as the body is hauled up toward the right grip;
+   * the waist barely moves (0.05 rad), because its task rows hold it
+     straight;
+   * the hands stay on (≤ 0.5 mm).
+3. **Change the torso target instead** (pelvis lowered toward z = −0.85):
+   again the **right** arm goes straight first (pelvis command −0.72), and
+   the left arm stays bent (elbow 0.12).
+4. Both times it recovers (within 0.2 s of the last lock) and the next
+   loop repeats exactly.
 
 **Why the right arm:** both arms hang from the same torso. The arm whose
 grip is farther from its shoulder uses up its reach first. Raising its
@@ -1595,13 +1753,10 @@ low and centered. Compare the modes
 
 | Mode | Prescribed | Torso error | What the free components did |
 |---|---|---|---|
-| `full` | x y z roll pitch yaw | **20 mm** (can't reach) | nothing is free |
-| `pos` | x y z | 21 mm | yawed 14°, **no help** |
-| `upright` | x z pitch yaw | **6 mm** (reached) | slid 69 mm toward the high bar, rolled 5° |
-| `height` | z | 7 mm (reached) | the same slide, plus 28 mm in x and 26° of yaw nobody asked for |
-
-With a harder target (`dz=0.25`) no mode reaches it, but freeing the
-sideways shift and roll still gets 29 mm closer (132 vs 161 mm).
+| `full` | x y z roll pitch yaw | **21 mm** (can't reach) | nothing is free |
+| `pos` | x y z | 23 mm | yawed 29° and pitched 14°, **no help** |
+| `upright` | x z pitch yaw | **10 mm** | slid 57 mm toward the high bar, rolled 5° |
+| `height` | z | 11 mm | slid 89 mm, plus 18 mm in x, 13° roll, 16° pitch and 21° yaw nobody asked for |
 
 **Conclusions:**
 
@@ -1611,7 +1766,7 @@ sideways shift and roll still gets 29 mm closer (132 vs 161 mm).
 * **Prescribing everything over-constrains** an asymmetric reach: it
   forces a level, centered torso that isn't needed.
 * **Prescribing only the height under-constrains**: the free components
-  wander (26° of yaw). Before the speed cap, that big motion made the
+  wander (21° of yaw). Before the speed cap, that big motion made the
   hands slip at `dz=0.4`.
 * **What we use:** `full` for the symmetric motions (with the pelvis x
   chosen so the body stays balanced over the bar), `upright` for uneven
@@ -1632,27 +1787,30 @@ only 5 of the hand's 6, so each arm has 2 spare: the swivel and the roll
 about the bar.) Physically: elbows in (tucked) vs elbows out (chicken
 wing).
 
-**How we drive it:** a joint center on the **shoulder roll**, in the
-secondary task. The null-space projection keeps only the part of that pull
-that leaves the hands and the torso alone, which is the swivel. It's
-HW7 P3c's elbow-up trick applied to the shoulder.
+**How we drive it:** a joint goal on the **shoulder roll**, in the
+secondary task. The null-space projection `I − J_t† J_t` keeps only the
+part of that pull that leaves the hands and the torso alone, which is the
+swivel. It's Set 7 3(c)'s elbow secondary task applied to the shoulder.
 
-**The dance** (`case:=chicken`, top of the pull): the shoulder-roll center
+**The dance** (`case:=chicken`, top of the pull): the shoulder-roll goal
 goes 0.20 → 1.2 rad and back, four times.
 
-* The elbows swing from **0.07 m to 0.18 m** out from the shoulders.
-* Hands 0.1 mm, torso 0.9 mm, 1.25 rad/s. **Nothing else moves**: that's
-  what null-space motion means.
-* `sync:=false` alternates the elbows; still nothing else moves.
+* The elbows swing from **0.05 m to 0.14 m** out to the side of the
+  shoulders (shoulder roll 0.23 ↔ 0.80).
+* Hands 0.1 mm, torso 5.7 mm, 1.0 rad/s. **Nothing else moves**: that's
+  what null-space motion means. (The few mm on the torso are because the
+  null space of a *damped* inverse is only approximately a null space.)
+* `sync:=false` alternates the elbows; still nothing else moves (torso
+  6.3 mm).
 
 **The swivel's size depends on the elbow bend.** The elbow moves on a
 circle whose radius shrinks as the arm straightens:
 
 | Pose | Elbows swing between |
 |---|---|
-| top of the pull (well bent) | 0.07 – 0.18 m |
-| hang (`pose:=hang`) | 0.06 – 0.11 m |
-| straight arms (`pose:=straight`) | 0.08 – 0.09 m: **they barely move** |
+| top of the pull (well bent) | 0.05 – 0.14 m |
+| hang (`pose:=hang`) | 0.04 – 0.08 m |
+| straight arms (`pose:=straight`) | 0.05 – 0.06 m: **they barely move** |
 
 **At full extension the seventh DOF is gone.** The circle has zero radius,
 so the projection leaves almost nothing of the shoulder-roll pull. The
@@ -1669,42 +1827,43 @@ Say the bold sentence first, then back it with the number.
 
 **The arms go straight (singular). No joint motion can move the hands
 farther from the shoulders, so the body can't go any lower: it stops there
-with its hands on the bar.** In the equations, `J2 N1` loses rank and
-σ → 0. The damped inverse turns 1/σ into σ/(σ² + γ²) → 0, so the IK stops
-asking, and the speed cap keeps the request finite. The elbow limit at 1.30
+with its hands on the bar.** In the equations, `J_t` loses rank and
+σ → 0.006. The damped inverse turns 1/σ into σ/(σ² + γ²) → 0, so the IK
+stops asking, the caps keep the request finite, and the primary correction
+holds the hands. The elbow limit at 1.30
 stops the arm just short of straight, so it never bends backwards.
 Measured: hands 0.1 mm, torso 170 mm short (only in z), no jump, no
 oscillation. The arm's 7th DOF also disappears there.
 
 ### "Does it recover when the target returns?"
 
-**Yes: within 0.14 s at the bottom and 0.11 s at the top, and the motion
+**Yes: within 0.14 s at the bottom and 0.56 s at the top, and the motion
 afterwards is the same as if nothing had happened.** The torso error drops
 back under 10 mm, the pull-up that follows is the normal one, and the next
 loop repeats exactly. It took three things:
 
 * an elbow limit short of the singularity (at exactly straight it never
   bent again);
-* a bent-elbow joint center (otherwise, after the top press, the arms
+* a bent-elbow joint goal (otherwise, after the top press, the arms
   stayed straight and the lowering ran 105 mm off);
-* realistic wrist centers (otherwise the forearm twist unwound at full
+* realistic wrist goals (otherwise the forearm twist unwound at full
   extension).
 
 ### "Which arm limits the asymmetric case?"
 
 **The arm whose grip is farther from its shoulder: the right arm, when its
-grip is raised.** It goes straight once its grip is 0.18 m up (from a
-feasible 0.10 m). Then the shared torso gives way: it ends up 278 mm
-higher and 79 mm closer to the high hand than commanded, with its
-orientation held. The left arm bends more (elbow 0.25 → −0.75) to follow,
-and the hands stay on (≤ 0.4 mm). Lowering the torso instead also limits
+grip is raised.** It goes straight once its grip is 0.20 m up (from a
+feasible 0.10 m). Then the shared torso gives way: it ends up 272 mm
+higher and 105 mm closer to the high hand than commanded, with its
+orientation mostly held (roll 2.6°). The left arm bends more (elbow
+−0.30 → −0.60) to follow, and the hands stay on (≤ 0.5 mm). Lowering the torso instead also limits
 the right arm first.
 
 ### "What does the seventh DOF do?"
 
 **It swings the elbow around the shoulder–wrist line without moving the
-hand: elbows in or out.** We set it with a shoulder-roll joint center in
-the null space. The chicken dance swings the elbows 0.07 ↔ 0.18 m while
+hand: elbows in or out.** We set it with a shoulder-roll joint goal in
+the null space. The chicken dance swings the elbows 0.05 ↔ 0.14 m while
 the hands move 0.1 mm. Its range shrinks as the arm straightens and is
 gone at full extension. In update 2 nothing set it, and the elbows drifted
 out until the shoulders were at their limits.
@@ -1712,10 +1871,10 @@ out until the shoulders were at their limits.
 ### "How much of the torso pose must you specify?"
 
 **Height, lean and yaw. For asymmetric grips, leave the sideways shift and
-roll free.** Fully specified, a 0.10 m-higher grip is missed by 20 mm.
-Freeing the sideways shift and roll reaches it (6 mm) by sliding 69 mm
+roll free.** Fully specified, a 0.10 m-higher grip is missed by 21 mm.
+Freeing the sideways shift and roll halves that (10 mm) by sliding 57 mm
 and rolling 5° toward the high bar. Freeing only the orientation doesn't
-help. Height alone also reaches it but lets the pelvis wander (26° of
+help. Height alone does about as well but lets the pelvis wander (21° of
 yaw). And the x we do prescribe has to be chosen for balance: update 2's
 x put the center of mass 19 cm behind the bar.
 
@@ -1724,21 +1883,20 @@ x put the center of mass 19 cm behind the bar.
 **The lower priority always gives way, and the order follows what is
 physically impossible versus what is merely different:**
 
-1. **Joint limits and the grip** (task 1) don't give. A joint can't pass
-   its stop, and a hand off the bar means the robot falls.
-2. **The torso** (task 2) gives next. A pelvis a few cm off its path is
-   just a slightly different motion. Every out-of-reach test shows this:
-   hands ≤ 1.3 mm while the torso falls 5–29 cm short.
-3. **The posture** (secondary: elbows in/out, wrists, waist) gives to
-   everything. With straight arms the chicken dance just stops, and nothing
-   else is disturbed.
+1. **Joint limits and the grip** (the primary) don't give. A joint can't
+   pass its stop, and a hand off the bar means the robot falls.
+2. **The torso and waist** (the rest of task t) give next. A pelvis a few
+   cm off its path is just a slightly different motion. Every out-of-reach
+   test shows this: hands ≤ 0.5 mm while the torso falls 11–30 cm short.
+3. **The joint goal** (secondary: elbows in/out, wrists, elbow bend) gives
+   to everything. With straight arms the chicken dance just stops, and
+   nothing else is disturbed.
 
-**Why priority, not weights:** with equal weights (update 1,
-`priority=false`) least squares splits the error, so the hands come
-81 mm off the bar and the joints thrash. With priority, a lower task can
-only use motion in the null space of the higher ones, so it can't disturb
-them. The damping decides *how* the torso gives way: smoothly, at bounded
-speed.
+**How the grip wins (GI §3):** the secondary solves every row at once;
+then `q̇_c = J_p†(ẋ_rp − J_p q̇_s) + q̇_s` adds the smallest correction that
+puts the hands back. Without it (`priority=false`) least squares splits the
+error, and the hands come 53 mm off the bar. The damping and the caps
+decide *how* the torso gives way: smoothly, at bounded speed.
 
 ---
 
@@ -1746,9 +1904,9 @@ speed.
 
 **Quick answers**
 
-1. *What's in task 1?* The grip (10 rows) plus a row for every joint that
-   would otherwise cross a limit this step.
-2. *Why are limits in task 1, with the grip?* A joint can't physically
+1. *What's in the primary?* The grip (10 rows) plus a row for every joint
+   that would otherwise cross a limit this step.
+2. *Why are limits in the primary, with the grip?* A joint can't physically
    pass its stop; ranking the torso above it would ask for a pose the robot
    can't take.
 3. *Why stop the elbow at 1.30, not 1.45?* At 1.45 (straight) the elbow
@@ -1757,17 +1915,24 @@ speed.
 4. *How is the muscle-up balanced?* The pelvis x waypoints were chosen so
    the center of mass stays over/under the bar (within 2.4 cm). The hands
    roll freely on the bar, so they can't hold an off-center body.
-5. *How do you control the elbows?* A shoulder-roll joint center in the
+5. *How do you control the elbows?* A shoulder-roll joint goal in the
    null space. The projection turns it into the elbow swivel.
-6. *Why a bent-elbow center with weight 0.1?* It makes the arm bend again
-   after being straight. With weight 1 it fought the torso at the top
+6. *Why a bent-elbow goal with gain 0.1?* It makes the arm bend again
+   after being straight. With gain 1 it fought the torso at the top
    press and the joints oscillated.
-7. *Why the 2.5 rad/s cap?* Near a singularity the torso task asks for
+7. *Why the 2.5 speed cap?* Near a singularity the secondary asks for
    large steps; at 10 ms they break the linearization and the hands slip.
-8. *How do you know it recovers?* The torso error is back under 10 mm
-   within 0.05–0.14 s, and the next loop repeats exactly.
-9. *What does `damping=false` show?* At straight arms the joints chatter
-   (591 velocity reversals), like HW7 P3 without damping.
+   2.5 is just above the normal muscle-up's 2.30 peak (§12.2).
+8. *Why the 0.10 error cap?* An impossible target makes λe grow without
+   bound and the joints oscillate. 0.10 is the largest value that doesn't
+   (§12.2).
+9. *How do you know it recovers?* The torso error is back under 10 mm
+   within 0.14 s (bottom) and 0.56 s (top), and the next loop repeats
+   exactly.
+10. *What does `damping=false` show?* At straight arms the joints chatter
+    (401 velocity reversals), like Set 7 3 without damping.
+11. *Why no weighted inverse?* It wasn't taught. Its job (keep the waist
+    straight) is done by 3 waist rows in task t.
 
 **New symbols**
 
@@ -1775,9 +1940,126 @@ speed.
 |---|---|---|---|
 | `ELBOW_LOCK` | 1.30 rad | the IK's elbow limit | `robot.py` |
 | (straight) | 1.45 rad | elbow at full reach (singular) | comment in `robot.py` |
-| `ELBOW_BENT` | 0 rad | elbow joint center | `robot.py` |
-| `TUCK` | 0.20 rad | shoulder-roll joint center (elbows in) | `robot.py` |
-| `WRIST_ROLL`, `WRIST_PITCH` | ±1.2, −0.45 rad | wrist joint centers | `robot.py` |
-| `WROLL`, `WELBOW` | 3, 0.1 | posture weights: shoulder roll, elbow | `ik.py` |
-| `vmax` | 2.5 rad/s | torso task speed cap | `G1.vmax` |
+| `ELBOW_BENT` | 0 rad | elbow joint goal | `robot.py` |
+| `TUCK` | 0.20 rad | shoulder-roll joint goal (elbows in) | `robot.py` |
+| `WRIST_ROLL`, `WRIST_PITCH` | ±1.2, −0.45 rad | wrist joint goals | `robot.py` |
+| `KROLL`, `KYAW`, `KELBOW` | 3, 1, 0.1 | joint goal gain multiples: shoulder roll, shoulder yaw, elbow | `ik.py` |
+| `emax` | 0.10 m / rad | torso feedback error cap | `G1.emax` |
+| `vmax` | 2.5 | speed cap on `q̇_s` (rad/s, m/s) | `G1.vmax` |
 | `MODES` | full, pos, upright, height | which torso components are prescribed | `ik.py` |
+| `BOTTOM_REACH`, `TOP_REACH` | −0.80, +0.21 | slider readout reach limits | `scenarios.py` |
+| `RATE` | 0.3 m/s | slider target rate limit | `node.py` |
+
+---
+
+## 34. The slider window: how it works
+
+Launching the default case (`ros2 launch muscleup final.launch.py`) opens a
+small window next to RViz with two sliders: the **bottom** (hang) pelvis
+height and the **top** (support) pelvis height, both relative to the bar.
+It's the `Sliders` class at the bottom of `node.py`. `sliders:=false` turns
+it off; other cases don't open it.
+
+### 34.1 The pieces
+
+```
+ Tk window (its own thread)                    FinalNode.update(), every 10 ms
+ ┌─────────────────────────────┐               ┌───────────────────────────────────────┐
+ │ Bottom slider  −1.20 … −0.50│── writes ───▶ │ win.bottom, win.top  (what you asked) │
+ │ Top slider     −0.05 … +0.60│   floats      │ hz ← hz + clip(want − hz, ±RATE·dt)   │
+ │   ▲ start marker            │               │ sc.heights(hz_bottom, hz_top)         │
+ │ [Reset to normal muscle-up] │               │ tg = sc.target(t); g1.step(tg)        │
+ │ readout (red / green)       │◀── reads ──── │ win.state = (cmd z, actual z, out?)   │
+ └─────────────────────────────┘   every 0.1 s └───────────────────────────────────────┘
+```
+
+1. **The window runs in its own thread.** Tk has its own main loop
+   (`root.mainloop()`), and ROS has `spin`. Running Tk in a daemon thread
+   lets both loop at once. The two threads share only three plain values:
+   `bottom`, `top` (written by Tk) and `state` (written by the node). Each
+   is replaced whole in one assignment, so neither side ever reads a
+   half-written value, and no lock is needed.
+2. **The sliders only set two numbers.** Moving a slider writes
+   `win.bottom` or `win.top`. Nothing else happens in the window.
+3. **The node moves the target toward them at most 0.3 m/s** (`RATE`).
+   Every tick: `hz[k] += clip(want − hz[k], −RATE·dt, +RATE·dt)`. So a
+   slider yanked from −0.78 to −1.2 moves the target 3 mm per tick and takes
+   1.4 s to get there.
+4. **The scenario's keyframes are rewritten.** `sc.heights(bottom, top)` sets
+   the z of the muscle-up's hang keyframes (`bottom_knots = [0, 1, 8]`) and
+   support keyframes (`top_knots = [4, 5]`). Every other field (x, pitch,
+   legs, ...) is unchanged. The next `sc.target(t)` splines through the new
+   values, so the motion between keyframes reshapes smoothly.
+5. **The IK never knows.** It just gets a target each tick, as in every
+   other case. If the new height is out of reach, the IK handles it the
+   same way as `extend_low` / `extend_high`: hands stay, torso stops (§26,
+   §27).
+
+### 34.2 Why the rate limit
+
+A slider can jump 0.5 m in one mouse movement. Without the rate limit, the
+target would jump too: the spline knots move instantly, so `p_d` jumps, the
+error jumps, and the IK sees a step input. The error cap would bound the
+request, but the body would still lurch. With 0.3 m/s the target always
+moves continuously.
+
+Why 0.3: it's the speed of the fastest part of the muscle-up itself (the
+spline peaks at 0.30 m/s, pulling up out of the hang). So a drag moves the
+target no faster than the robot already moves in the normal motion, which
+the IK tracks easily, and the target never jumps. Measured, dragging to −1.2 / +0.6 and back: hands
+0.9 mm, 2.53 rad/s, nothing past a limit, the motion carries on.
+
+### 34.3 The readout: red or green
+
+Under the sliders the window shows, every 0.1 s:
+
+```
+commanded z −0.950   actual z −0.780
+OUT OF REACH: torso stops 17.0 cm above the target          (red)
+```
+
+or `in reach` (green). The node decides which, every tick:
+
+```python
+cmd = tg['pd'][2] - PBAR[2]                            # commanded pelvis z, rel. bar
+out_of_reach = (any('elbow' in n for n in out['locked'])      # an elbow is held at the 1.30 lock
+                or not (BOTTOM_REACH <= cmd <= TOP_REACH))    # or the command is past −0.80 / +0.21
+```
+
+* **Red** if an elbow is held on its lock row this tick (the arm is
+  straight, so the body can't go further), **or** the commanded height is
+  past the reach limits. "Above"/"below" says which side of the target the
+  torso stopped.
+* **Green** otherwise, including while the torso catches back up after
+  being out of reach.
+
+**Why not just "torso error > some threshold"?** That's what we did first,
+and the normal muscle-up flashed red for a moment just before the bottom:
+the torso lags up to 17 mm there (damping near the straight-arm hang), but
+nothing is out of reach. The readout now asks the physical question, "is an
+arm straight or is the request past where the arms go straight", not "is
+there a tracking error".
+
+**Where −0.80 and +0.21 come from** (`BOTTOM_REACH`, `TOP_REACH` in
+`scenarios.py`). We measured them offline by commanding fixed bottom and top
+heights and watching the elbows:
+
+* **Bottom:** commanding −0.78 reaches −0.769 (elbow 0.95); commanding −0.80
+  reaches −0.778 (elbow 1.22, nearly locked). Below about −0.81 the elbows
+  lock. The pelvis physically stops at −0.780.
+* **Top:** the elbows lock for any top above +0.21.
+
+The defaults (`BOTTOM = −0.78`, `TOP = +0.19`) are just inside these, so the
+normal muscle-up uses nearly straight arms at both ends but stays in reach.
+
+### 34.4 Start markers and reset
+
+* A **blue triangle** under each slider marks its start value (−0.78 and
+  +0.19), labeled "start". It's drawn on a small canvas under the slider
+  when the window is laid out (`<Configure>` event), at the pixel
+  `Scale.coords(value)` gives for that value. So you can always see how far
+  you've dragged from the normal muscle-up.
+* **Reset to the normal muscle-up** puts both sliders back at their start
+  values. The target then returns at 0.3 m/s, like any other drag.
+* If Tk can't open (no display), the node logs a warning and runs the normal
+  muscle-up without the window.

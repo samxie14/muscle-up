@@ -4,7 +4,7 @@
 
       x y z            pelvis position from center bar, m
       roll pitch yaw   pelvis orientation, rad, pitch + leans forward
-      hip knee         leg posture
+      hip knee         leg joint goal
       sl sr            left right shoulder roll center, outward +
       ly lz ry rz      left right grip offsets, out along bar and up, m
 
@@ -85,7 +85,7 @@ class Scenario():
                 'vd':    vxyz(fd['x'], fd['y'], fd['z']),
                 'Rd':    Rd, 'wd': wd,
                 'hand':  hand, 'vhand': vhand,
-                'qnom':  posture(f['hip'], f['knee'], f['sl'], f['sr']),
+                'qgoal': joint_goal(f['hip'], f['knee'], f['sl'], f['sr']),
                 'bars':  bars(f)}
 
     def note(self, t0, t1):

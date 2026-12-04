@@ -12,8 +12,8 @@ the torso to prescribe, and a "chicken dance" with the arm's 7th DOF.
 
 | File | What it does |
 |---|---|
-| `muscleup/robot.py` | joints, limits, bar and grip, joint centers |
+| `muscleup/robot.py` | joints, limits, bar and grip, joint goal |
 | `muscleup/KinematicChain.py` | our HW5 forward kinematics |
-| `muscleup/ik.py` | the IK: grip (+ joint limits) first, torso second, posture in the null space |
+| `muscleup/ik.py` | the IK (lecture GI §3): secondary solves grip + torso + waist with the joint goal in its null space, then the primary (grip + joint limits) correction |
 | `muscleup/scenarios.py` | every test case as keyframes |
 | `muscleup/node.py` | the ROS node (`final`) and the slider window, started by `launch/final.launch.py` |

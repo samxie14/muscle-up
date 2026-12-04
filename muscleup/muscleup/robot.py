@@ -1,6 +1,6 @@
 '''robot.py
 
-   g1 model: joints, limits, bar and grip, posture
+   g1 model: joints, limits, bar and grip, joint goal
 
 '''
 
@@ -24,11 +24,11 @@ LEG    = {s: [f'{s}_hip_pitch_joint',  f'{s}_hip_roll_joint',
 JOINTS = LEG['left'] + LEG['right'] + WAIST + ARM['left'] + ARM['right']
 J      = {name: i for (i, name) in enumerate(JOINTS)}
 
-# ik vector x is pelvis (6) + upper body (17), U[name] is column in x
+# ik unknowns qcdot = pelvis (6) + upper body (17), N = 23, U[name] is the column
 LEGS   = LEG['left'] + LEG['right']
 UPPER  = WAIST + ARM['left'] + ARM['right']
 U      = {name: 6 + i for (i, name) in enumerate(UPPER)}
-NX     = 6 + len(UPPER)
+N      = 6 + len(UPPER)
 ILEG   = [J[n] for n in LEGS]
 IUP    = [J[n] for n in UPPER]
 
@@ -92,27 +92,27 @@ for (s, m) in (('left', 1), ('right', -1)):
                     f'{s}_hand_thumb_2_joint':   0.852 * m})
 
 #
-#   Posture
+#   Joint Goal  (q_goal of the secondary joint goal task)
 #
 # wrist centers, forearm turned so arm comes back same after going straight
 WRIST_ROLL  = 1.2
 WRIST_PITCH = -0.45
 
-# shoulder roll center, keeps elbows tucked
+# shoulder roll goal, keeps elbows tucked
 TUCK = 0.20
 
-# elbow center bent, away from straight singularity
+# elbow goal bent, away from straight singularity
 ELBOW_BENT = 0.0
 
-def posture(hip, knee, roll_left=TUCK, roll_right=TUCK):
-    qnom = np.zeros(len(JOINTS))
+def joint_goal(hip, knee, roll_left=TUCK, roll_right=TUCK):
+    qgoal = np.zeros(len(JOINTS))
     for s in SIDES:
-        qnom[J[f'{s}_hip_pitch_joint']]   = hip
-        qnom[J[f'{s}_knee_joint']]        = knee
-        qnom[J[f'{s}_ankle_pitch_joint']] = -0.3 * knee
-        qnom[J[f'{s}_wrist_roll_joint']]  = WRIST_ROLL * SIGN[s]
-        qnom[J[f'{s}_wrist_pitch_joint']] = WRIST_PITCH
-        qnom[J[f'{s}_elbow_joint']]       = ELBOW_BENT
-    qnom[J['left_shoulder_roll_joint']]  =  roll_left
-    qnom[J['right_shoulder_roll_joint']] = -roll_right
-    return qnom
+        qgoal[J[f'{s}_hip_pitch_joint']]   = hip
+        qgoal[J[f'{s}_knee_joint']]        = knee
+        qgoal[J[f'{s}_ankle_pitch_joint']] = -0.3 * knee
+        qgoal[J[f'{s}_wrist_roll_joint']]  = WRIST_ROLL * SIGN[s]
+        qgoal[J[f'{s}_wrist_pitch_joint']] = WRIST_PITCH
+        qgoal[J[f'{s}_elbow_joint']]       = ELBOW_BENT
+    qgoal[J['left_shoulder_roll_joint']]  =  roll_left
+    qgoal[J['right_shoulder_roll_joint']] = -roll_right
+    return qgoal
