@@ -16,7 +16,9 @@
                  prescribes (x, y, z, roll, pitch, yaw).               1-6
       3. posture (secondary, in the null space of 1 and 2, as in HW7 P2c)
                  joint centers for the waist, wrists, legs and NEW the
-                 shoulder roll (elbows in/out: the arm's 7th DOF), and
+                 shoulder roll (elbows in/out: the arm's 7th DOF) and
+                 shoulder yaw (upper-arm twist: which way the elbow
+                 points when the arm bends), and
                  the free torso components back toward their waypoints.
 
       qdot = J1# xr1 + N1 (J2 N1)# (xr2 - J2 J1# xr1) + N12 qsdot
@@ -47,6 +49,11 @@ WROLL = 3.0
 # task): after the arm has been straight it bends again, instead of
 # staying straight and making up with the shoulder and wrist.
 WELBOW = 0.1
+
+# Posture weight of the shoulder yaw, centered at 0.  Without it nothing
+# held the upper arm's twist: on uneven bars the bent (lower) arm twisted
+# about 1 rad and its elbow pointed out sideways.
+WYAW = 1.0
 
 
 def pinv(Jt, W, gamma):
@@ -82,9 +89,10 @@ class G1():
         self.W = np.ones(NX)
         self.W[[U[n] for n in WAIST]] = 0.15
 
-        # Posture pulls on the waist, wrists and shoulder roll.  The other
-        # shoulder joints and the elbow are left to the tasks.
-        self.wpost = np.array([WROLL if 'shoulder_roll' in n else WELBOW if 'elbow' in n else
+        # Posture pulls on the waist, wrists, shoulder roll and yaw, and
+        # (lightly) the elbow.  The shoulder pitch is left to the tasks.
+        self.wpost = np.array([WROLL if 'shoulder_roll' in n else WYAW if 'shoulder_yaw' in n else
+                               WELBOW if 'elbow' in n else
                                0.0 if 'shoulder' in n else 1.0 for n in UPPER])
 
         # Start: arms up, then Newton-Raphson (lam = 1/dt) onto the bar
