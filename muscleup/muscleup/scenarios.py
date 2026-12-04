@@ -103,11 +103,15 @@ def bars(f):
 #
 #   Test Cases
 #
-# reachable pelvis heights, measured with run.py
-BOTTOM_REACH = -0.78
-TOP_REACH    =  0.26
+# elbow lockout heights, measured with run.py
+BOTTOM_REACH = -0.80
+TOP_REACH    =  0.21
 
-def muscleup(bottom=HANG['z'], top=SUPPORT['z'], **kw):
+# muscleup default, arms near straight but in range
+BOTTOM = -0.78
+TOP    =  0.19
+
+def muscleup(bottom=BOTTOM, top=TOP, **kw):
     '''symmetric muscle-up, bottom and top set hang and support heights'''
     sc = Scenario('muscleup', [
         (0.0, HANG), (1.5, HANG),                 # hold bottom

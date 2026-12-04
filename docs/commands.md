@@ -57,9 +57,13 @@ Run one command. It loops until you press **Ctrl+C** (or close RViz); then
 run the next. The terminal prints each phase and when each arm reaches a
 limit.
 
-The muscle-up. A **slider window** opens with it: *Bottom* is the pelvis
+The muscle-up. By default the arms are as straight as they can get
+while still in range: the hang is at −0.78 and the support at +0.19
+(elbows about 1.09 rad at both ends, torso within about 6 mm).
+
+A **slider window** opens with it: *Bottom* is the pelvis
 height in the hang, *Top* is the height in support. Drag Bottom below
-−0.78 (too low: arms straight) and Top above ≈ +0.26 (too high: arms
+−0.80 (too low: arms straight) and Top above +0.21 (too high: arms
 locked out) to test both limits in one motion. The window shows the
 commanded vs actual height and how far short the torso stops. Drag them
 back (or press Reset) and the motion recovers. The heights follow the
@@ -67,9 +71,13 @@ sliders at 0.3 m/s, so dragging never makes the target jump.
 ```bash
 ros2 launch muscleup final.launch.py
 ```
+Start with bent arms at both ends (the old default):
+```bash
+ros2 launch muscleup final.launch.py bottom:=-0.73 top:=0.12
+```
 Start with heights already set (just past, or well past, each limit):
 ```bash
-ros2 launch muscleup final.launch.py bottom:=-0.82 top:=0.30
+ros2 launch muscleup final.launch.py bottom:=-0.82 top:=0.24
 ```
 ```bash
 ros2 launch muscleup final.launch.py bottom:=-1.2 top:=0.6
@@ -168,7 +176,7 @@ source ~/robotws/install/setup.bash
 cd ~/robotws/src/muscleup
 python3 -m muscleup.run list
 python3 -m muscleup.run muscleup
-python3 -m muscleup.run muscleup bottom=-0.82 top=0.30
+python3 -m muscleup.run muscleup bottom=-0.82 top=0.24
 python3 -m muscleup.run muscleup bottom=-1.2 top=0.6
 python3 -m muscleup.run extend_low
 python3 -m muscleup.run extend_high

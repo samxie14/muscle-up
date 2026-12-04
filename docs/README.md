@@ -7,6 +7,7 @@ the torso to prescribe, and a "chicken dance" with the arm's 7th DOF.
 
 * **How to run every case:** [`commands.md`](commands.md)
 * **How it works, and answers to the expected questions:** [`STUDY_GUIDE.md`](STUDY_GUIDE.md) (Part II)
+* **The demo, step by step, with likely questions:** [`PRESENTATION.md`](PRESENTATION.md)
 * Earlier versions (updates 1 and 2): [`archive/`](../archive/README.md)
 
 | File | What it does |
