@@ -1,10 +1,10 @@
 '''node.py
 
    runs any test case from scenarios.py live in rviz, slider window
-   sets the muscleup bottom and top heights
+   sets the muscleup bottom and top heights and the bar offset
 
    Node:        /muscleup
-   Parameters:  case target dz low pose sync out bottom top
+   Parameters:  case target dz low pose sync out bottom top offset
                 mode priority damping sliders
    Publish:     /joint_states                   sensor_msgs/JointState
                 /pose                           geometry_msgs/PoseStamped
@@ -32,14 +32,14 @@ from utils.TransformHelpers     import *
 from muscleup.KinematicChain    import KinematicChain
 from muscleup.robot             import *
 from muscleup.ik                import G1, MODES
-from muscleup.scenarios         import BOTTOM_REACH, TOP_REACH, make
+from muscleup.scenarios         import FIELDS, BOTTOM_REACH, TOP_REACH, OFFSET_MAX, make
 
-OPTIONS = ('target', 'dz', 'low', 'pose', 'sync', 'out', 'bottom', 'top',
+OPTIONS = ('target', 'dz', 'low', 'pose', 'sync', 'out', 'bottom', 'top', 'offset',
            'mode', 'priority', 'damping', 'sliders')
 
 IKOPTS  = ('mode', 'priority', 'damping')
 
-# slider height rate limit m/s
+# slider rate limit, heights and bar offset, m/s
 RATE = 0.3
 
 def parse(given):
@@ -97,11 +97,12 @@ class FinalNode(Node):
         self.win = None
         if self.case == 'muscleup' and opts.get('sliders', True) is not False:
             z = self.sc.P[:, 2]
-            self.hz  = [z[self.sc.bottom_knots[0]], z[self.sc.top_knots[0]]]
-            self.win = Sliders(self.hz[0], self.hz[1])
+            self.hz  = [z[self.sc.bottom_knots[0]], z[self.sc.top_knots[0]],
+                        2 * self.sc.P[0, FIELDS.index('rz')]]
+            self.win = Sliders(*self.hz)
             self.get_logger().info(
                 f"Slider window: bottom out of reach below {BOTTOM_REACH:+.2f}, "
-                f"top out of reach above {TOP_REACH:+.2f}")
+                f"top out of reach above {TOP_REACH:+.2f} (both closer by half the bar offset)")
 
         # publishers and tf broadcaster
         self.pubjoint  = self.create_publisher(JointState, '/joint_states', 10)
@@ -135,19 +136,23 @@ class FinalNode(Node):
                 self.get_logger().warn(f"No slider window: {self.win.error}")
                 self.win = None
             else:
-                for (k, want) in enumerate((self.win.bottom, self.win.top)):
-                    self.hz[k] += np.clip(want - self.hz[k], -RATE * self.dt, RATE * self.dt)
-                self.sc.heights(*self.hz)
+                step = [np.clip(want - h, -RATE * self.dt, RATE * self.dt) for (want, h)
+                        in zip((self.win.bottom, self.win.top, self.win.offset), self.hz)]
+                self.hz = [h + d for (h, d) in zip(self.hz, step)]
+                self.sc.heights(self.hz[0], self.hz[1])
+                self.sc.offset(self.hz[2], step[2] / self.dt)
 
         # ik step
         tg  = self.sc.target(self.t)
         out = self.g1.step(tg)
         # slider readout, out of reach if an elbow is at the lockout or the
-        # target is past where the arms go straight, not just tracking error
+        # target is past where the arms go straight, not just tracking error,
+        # uneven bars bring both limits in by half the offset (the far bar)
         if self.win is not None:
-            cmd = tg['pd'][2] - PBAR[2]
+            cmd  = tg['pd'][2] - PBAR[2]
+            half = abs(self.hz[2]) / 2
             out_of_reach = (any('elbow' in n for n in out['locked'])
-                            or not (BOTTOM_REACH <= cmd <= TOP_REACH))
+                            or not (BOTTOM_REACH + half <= cmd <= TOP_REACH - half))
             self.win.state = (cmd, self.g1.pc[2] - PBAR[2], out_of_reach)
 
         # log phases and first limit per arm per loop
@@ -181,14 +186,15 @@ class FinalNode(Node):
 #
 #   Slider Window
 #
-#   tk window with bottom and top pelvis height sliders for muscleup,
-#   start values marked under each slider, runs in own thread, node
-#   reads bottom/top and writes state (cmd, actual, out of reach)
+#   tk window with bottom and top pelvis height and bar offset sliders
+#   for muscleup, start values marked under each slider, runs in own
+#   thread, node reads bottom/top/offset and writes state (cmd, actual,
+#   out of reach)
 #
 class Sliders():
-    def __init__(self, bottom, top):
-        (self.bottom, self.top) = (bottom, top)
-        self.default            = (bottom, top)
+    def __init__(self, bottom, top, offset=0.0):
+        (self.bottom, self.top, self.offset) = (bottom, top, offset)
+        self.default = (bottom, top, offset)
         self.state              = None
         self.ok = True
         threading.Thread(target=self.run, daemon=True).start()
@@ -218,7 +224,10 @@ class Sliders():
                     lambda v: setattr(self, 'bottom', v))
         st = slider(3, 'Top (support) pelvis z, m', -0.05,  0.60, self.top,
                     lambda v: setattr(self, 'top', v))
-        (vb, vt) = (sb[0], st[0])
+        so = slider(6, 'Bar offset, m (+ right bar higher, - left bar higher)',
+                    -OFFSET_MAX, OFFSET_MAX, self.offset,
+                    lambda v: setattr(self, 'offset', v))
+        (vb, vt, vo) = (sb[0], st[0], so[0])
 
         # start marker, triangle under the slider at its start value,
         # redrawn once the slider is laid out
@@ -228,18 +237,18 @@ class Sliders():
             mark.create_polygon(x - 6, 14, x + 6, 14, x, 3, fill='royalblue')
             mark.create_text(x + 9, 9, text=f'start {value:+.2f}', anchor='w',
                              fill='royalblue', font=('Sans', 9))
-        for (var, s, mark, value) in (sb, st):
+        for (var, s, mark, value) in (sb, st, so):
             s.bind('<Configure>', lambda e, s=s, mark=mark, value=value: marker(s, mark, value))
 
         def reset():
-            (b, t) = self.default
-            vb.set(b); vt.set(t)
-            (self.bottom, self.top) = (b, t)
+            (b, t, o) = self.default
+            vb.set(b); vt.set(t); vo.set(o)
+            (self.bottom, self.top, self.offset) = (b, t, o)
         tk.Button(root, text='Reset to the normal muscle-up', command=reset).grid(
-            row=6, column=0, pady=8)
+            row=9, column=0, pady=8)
 
         status = tk.Label(root, text='', font=('Mono', 10), justify='left')
-        status.grid(row=7, column=0, sticky='w', padx=10, pady=(0, 10))
+        status.grid(row=10, column=0, sticky='w', padx=10, pady=(0, 10))
 
         def poll():
             if self.state is not None:

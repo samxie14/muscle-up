@@ -1948,15 +1948,17 @@ decide *how* the torso gives way: smoothly, at bounded speed.
 | `vmax` | 2.5 | speed cap on `q̇_s` (rad/s, m/s) | `G1.vmax` |
 | `MODES` | full, pos, upright, height | which torso components are prescribed | `ik.py` |
 | `BOTTOM_REACH`, `TOP_REACH` | −0.80, +0.21 | slider readout reach limits | `scenarios.py` |
-| `RATE` | 0.3 m/s | slider target rate limit | `node.py` |
+| `RATE` | 0.3 m/s | slider target rate limit (heights and bar offset) | `node.py` |
+| `OFFSET_MAX` | 0.40 m | bar offset slider range | `scenarios.py` |
 
 ---
 
 ## 34. The slider window: how it works
 
 Launching the default case (`ros2 launch muscleup final.launch.py`) opens a
-small window next to RViz with two sliders: the **bottom** (hang) pelvis
-height and the **top** (support) pelvis height, both relative to the bar.
+small window next to RViz with three sliders: the **bottom** (hang) pelvis
+height and the **top** (support) pelvis height, both relative to the bar,
+and the **bar offset**, which splits the bar into two uneven bars (§34.5).
 It's the `Sliders` class at the bottom of `node.py`. `sliders:=false` turns
 it off; other cases don't open it.
 
@@ -2059,7 +2061,57 @@ normal muscle-up uses nearly straight arms at both ends but stays in reach.
   when the window is laid out (`<Configure>` event), at the pixel
   `Scale.coords(value)` gives for that value. So you can always see how far
   you've dragged from the normal muscle-up.
-* **Reset to the normal muscle-up** puts both sliders back at their start
-  values. The target then returns at 0.3 m/s, like any other drag.
+* **Reset to the normal muscle-up** puts all three sliders back at their
+  start values. The target then returns at 0.3 m/s, like any other drag.
 * If Tk can't open (no display), the node logs a warning and runs the normal
   muscle-up without the window.
+
+### 34.5 The bar offset slider: uneven bars
+
+**What it does.** The slider sets `dz`, the right bar's height minus the
+left bar's (−0.40 … +0.40, default 0). The right bar moves up `dz/2` and
+the left bar down `dz/2`, so the pelvis heights (which are measured from
+the bars' midpoint) keep their meaning. At 0 there's one bar; otherwise
+RViz draws two short bars at the two heights. `offset:=0.2` starts there.
+
+**How it reaches the IK.** Same path as the heights: the node moves `dz`
+toward the slider at most 0.3 m/s, then `sc.offset(dz, dż)` sets the grip
+offsets `lz = −dz/2`, `rz = +dz/2` on every keyframe. The two grip targets
+are separate rows of the primary, so the IK needs nothing new. While the
+bars are moving, their speed `∓dż/2` is the grip's feedforward `ẋ_d` in
+`ẋ_r = ẋ_d + λe`, so the hands move with the bars instead of lagging
+behind them (without it the lag would be `dż/λ` ≈ 15 mm).
+
+**What the robot does.** The same muscle-up, as far as its arms allow.
+The arm on the higher bar needs more reach at the hang, the arm on the
+lower bar needs more at the top, so the default near-straight heights go
+out of reach as soon as the bars split. The hands stay on and the torso
+gives, as in every other case. One loop each, after the slider has
+settled (`mode=full`):
+
+| `dz` | hands | torso short (worst) | elbows locked (per 13 s loop) | max speed | velocity reversals |
+|---|---|---|---|---|---|
+| 0 | 0.2 mm | 17 mm | 0 s | 2.30 | 0 |
+| ±0.10 | 0.4 mm | 50 mm | 4.7 s | 2.56 | 3 |
+| ±0.20 | 0.4 mm | 97 mm | 6.5 s | 2.57 | 0 |
+| ±0.30 | 0.4 mm | 145 mm | 7.6 s | 2.62 | 1 |
+| ±0.40 | 0.5 mm | 196 mm | 8.5 s | 2.63 | 2 |
+| 0.60 (not allowed) | 0.5 mm | 308 mm | 8.9 s | 2.68 | 21 |
+
+Every loop repeats exactly. Sweeping the slider from +0.40 to −0.40 in the
+middle of the motion: hands 0.5 mm, 3.3 rad/s at the worst moment.
+
+**Why the slider stops at ±0.40.** At 0.60 the joints start to oscillate
+(21 velocity reversals), and the robot is out of reach for 9 s of 13.
+
+**Why the torso stays in `mode=full`.** For a pull-up on uneven bars
+(`case:=uneven`, §29) freeing the sideways shift and roll (`upright`)
+helps. For the *whole muscle-up* it doesn't: with roll free, the body
+rolls about 100° sideways during the transition and support, even at
+`dz = 0.10`. Prescribing the full orientation keeps the body level; the
+pelvis still shifts toward the high bar by itself (up to 7 cm at 0.40).
+
+**The readout with uneven bars.** Red still means an elbow is locked, or
+the commanded height is past the reach limits. With an offset both limits
+move in by `|dz|/2`, because one bar is that much farther from the pelvis:
+bottom `−0.80 + |dz|/2`, top `+0.21 − |dz|/2`.

@@ -469,6 +469,19 @@ The case, in order:
   Hands 0.2 mm and torso 12 mm. The pelvis slides up to 10 cm toward the
   high bar and rolls up to 16°.
 
+* **"Can it do the whole muscle-up on uneven bars?"** **Show it live:**
+  in the muscle-up launch, drag the *Bar offset* slider (+ right bar
+  higher, − left bar higher, up to ±0.40). Each bar moves half the offset,
+  and the hands follow the bars at 0.3 m/s. The robot keeps doing the
+  muscle-up as far as its arms allow: the arm on the higher bar runs out at
+  the hang, the arm on the lower bar at the top, the readout goes red, and
+  the hands stay on (≤ 0.5 mm). At ±0.40 the torso falls up to 20 cm
+  short and the elbows are locked for about 8 s of the 13 s loop. Back to
+  0 and it recovers. Scripted: `offset:=0.2`.
+  **Why `full` and not `upright` here:** freeing the roll for the whole
+  muscle-up lets the body roll about 100° sideways over the bar; keeping
+  the orientation prescribed keeps it level.
+
 * **"Could the arms be mirrored here?"**
   **No, and they aren't:** the left elbow bends while the right arm is
   straight. Each arm has its own target and they share only the torso.
@@ -492,6 +505,7 @@ Keep the slider window open. For anything else, have these ready:
 | no damping | `case:=extend_low damping:=false` |
 | the 7th DOF | `case:=chicken`, then `sync:=false`, then `pose:=straight` |
 | bent arms at both ends | `bottom:=-0.73 top:=0.12` |
+| uneven bars, whole muscle-up | *Bar offset* slider, or `offset:=0.2` |
 
 **The chicken dance (7th DOF):** the shoulder-roll goal swings 0.20 ↔ 1.2
 rad. The hands move 0.1 mm and the torso 6 mm: nothing else moves, which

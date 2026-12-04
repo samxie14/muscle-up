@@ -59,10 +59,12 @@ limit.
 
 The muscle-up. By default the arms are as straight as they can get
 while still in range: the hang is at −0.78 and the support at +0.19
-(elbows about 1.09 rad at both ends, torso within about 6 mm).
+(elbows about 0.96 / 1.05 rad, torso within about 17 mm).
 
 A **slider window** opens with it: *Bottom* is the pelvis
-height in the hang, *Top* is the height in support. Drag Bottom below
+height in the hang, *Top* is the height in support, *Bar offset* splits the
+bar into two uneven bars (+: right bar higher, −: left bar higher; each bar
+moves half the offset, up to ±0.40). Drag Bottom below
 −0.80 (too low: arms straight) and Top above +0.21 (too high: arms
 locked out) to test both limits in one motion. The window shows the
 commanded vs actual height and how far short the torso stops. Drag them
@@ -70,17 +72,6 @@ back (or press Reset) and the motion recovers. The heights follow the
 sliders at 0.3 m/s, so dragging never makes the target jump.
 ```bash
 ros2 launch muscleup final.launch.py
-```
-Start with bent arms at both ends (the old default):
-```bash
-ros2 launch muscleup final.launch.py bottom:=-0.73 top:=0.12
-```
-Start with heights already set (just past, or well past, each limit):
-```bash
-ros2 launch muscleup final.launch.py bottom:=-0.82 top:=0.24
-```
-```bash
-ros2 launch muscleup final.launch.py bottom:=-1.2 top:=0.6
 ```
 No window: `sliders:=false`.
 
@@ -160,4 +151,5 @@ Options: `view:=muscleup.rviz` is the front view (default: side).
 twist: angle), `dz` (uneven/asym/reach: how much higher the right grip
 is), `low` (asym), `pose` (chicken: hang, pull, straight), `sync`, `out`
 (chicken), `bottom`, `top` (muscleup: hang / support pelvis height),
+`offset` (muscleup: right bar minus left bar height, ±0.40),
 `sliders` (muscleup: false = no window), `mode` (full, pos, upright, height), `priority`, `damping`.

@@ -47,12 +47,20 @@ class Scenario():
             rows.append([vals[f] for f in FIELDS])
         self.P      = np.array(rows)
         self.period = self.T[-1]
+        self.dzdot  = 0.0                      # bar offset rate, sliders only
 
     def heights(self, bottom, top):
         # bottom and top knot heights, muscleup only
         z = FIELDS.index('z')
         self.P[self.bottom_knots, z] = bottom
         self.P[self.top_knots,    z] = top
+
+    def offset(self, dz, dzdot=0.0):
+        # bar offset, muscleup only, right bar dz/2 up and left dz/2 down
+        # so pelvis heights stay relative to the bars' midpoint
+        self.P[:, FIELDS.index('lz')] = -dz/2
+        self.P[:, FIELDS.index('rz')] =  dz/2
+        self.dzdot = dzdot
 
     def vel(self, k):
         # knot velocity, 0 at ends and holds
@@ -79,8 +87,8 @@ class Scenario():
               + fd['roll'] * (Rotz(f['yaw']) @ Roty(f['pitch']) @ nx()))
         hand  = {'left':  PBAR + pxyz(0,  WIDTH + f['ly'], f['lz']),
                  'right': PBAR + pxyz(0, -WIDTH - f['ry'], f['rz'])}
-        vhand = {'left':  vxyz(0,  fd['ly'], fd['lz']),
-                 'right': vxyz(0, -fd['ry'], fd['rz'])}
+        vhand = {'left':  vxyz(0,  fd['ly'], fd['lz'] - self.dzdot/2),
+                 'right': vxyz(0, -fd['ry'], fd['rz'] + self.dzdot/2)}
         return {'pd':    PBAR + pxyz(f['x'], f['y'], f['z']),
                 'vd':    vxyz(fd['x'], fd['y'], fd['z']),
                 'Rd':    Rd, 'wd': wd,
@@ -111,21 +119,26 @@ TOP_REACH    =  0.21
 BOTTOM = -0.78
 TOP    =  0.19
 
-def muscleup(bottom=BOTTOM, top=TOP, **kw):
-    '''symmetric muscle-up, bottom and top set hang and support heights'''
+# bar offset slider range, past this the joints start to oscillate
+OFFSET_MAX = 0.40
+
+def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, **kw):
+    '''muscle-up, bottom and top set hang and support heights, offset
+       raises the right bar offset/2 and lowers the left bar offset/2'''
     sc = Scenario('muscleup', [
         (0.0, HANG), (1.5, HANG),                 # hold bottom
         (3.5, PULL), (5.0, DIP),                  # pull, transition
         (6.5, SUPPORT), (8.5, SUPPORT),           # press, hold top
         (10.0, DIP), (11.5, PULL), (13.0, HANG)], # lower
-        'The symmetric muscle-up: hang, pull, transition, press to support, lower.',
+        'The muscle-up: hang, pull, transition, press to support, lower.',
         notes=[(1.5, 'pull'), (3.5, 'transition'), (5.0, 'press'),
                (6.5, 'support hold'), (8.5, 'lower')],
         **kw)
     sc.bottom_knots = [0, 1, 8]                   # hang knots
     sc.top_knots    = [4, 5]                      # support knots
     sc.heights(bottom, top)
-    sc.about += f'  Bottom z={bottom:+.2f}, top z={top:+.2f}.'
+    sc.offset(offset)
+    sc.about += f'  Bottom z={bottom:+.2f}, top z={top:+.2f}, bar offset {offset:+.2f}.'
     return sc
 
 def extend_low(target=-0.95, **kw):
