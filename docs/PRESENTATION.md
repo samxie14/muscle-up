@@ -318,8 +318,8 @@ hands 0.9 mm.
     the torso position error and rotation error are each scaled down to
     length 0.10 if longer. So the feedback `λe` is at most 2 m/s, however
     far the target is. *Why:* λe grows without bound for an impossible
-    target, and the joints oscillate (226 velocity reversals in `side`
-    without it). *Why 0.10:* we swept it. 0.15 and up oscillate (225+
+    target, and the joints oscillate (226 velocity reversals with the
+    pelvis held 0.40 m sideways, our former `side` case, without it). *Why 0.10:* we swept it. 0.15 and up oscillate (225+
     reversals); smaller values make the torso stop further short (253 mm
     at 0.02 vs 158 mm). 0.10 is the largest that doesn't oscillate. The
     normal muscle-up's error is 17 mm, so it never acts there.
@@ -482,6 +482,26 @@ The case, in order:
   muscle-up lets the body roll about 100° sideways over the bar; keeping
   the orientation prescribed keeps it level.
 
+* **"What if the pelvis is off to one side?"** **Show it live** (front
+  view, `view:=muscleup.rviz`): drag *Pelvis sideways*. y is along the
+  bar: + is the robot's left, − its right (x is forward, the way the robot
+  faces; z is up). Up to ±0.25 m. The arm on the far side runs out of
+  reach first, and the near wrist roll hits its limit. At 0.05 m the far
+  elbow already locks at the straight-arm hang; at 0.25 m the torso falls
+  14 cm short sideways. The hands stay on (≤ 0.6 mm), and the readout
+  shows commanded vs actual y too. **Why only ±0.25:** at 0.30 the joints
+  start to oscillate (33 velocity reversals per loop, 142 at 0.40).
+
+* **"What if the hands are wider or closer together?"** **Show it live:**
+  drag *Hand spacing* (0.25 to 0.85 m, default 0.44). A wider grip tilts
+  the arms out, so they reach less far up and down: at 0.70 the pelvis
+  stops at −0.71 instead of −0.78, at 0.85 at −0.61, and the readout's
+  limits move with it. The hands stay on (≤ 1.5 mm). **Why it stops at
+  0.85:** at about 0.90 m the arms can't reach both grip spots at all.
+  That breaks the grip, the one task we never let give, so nothing lower
+  down can absorb it and the IK fails (hands 2–4 cm off, joints
+  thrashing). Below 0.25 the joints start to wobble.
+
 * **"Could the arms be mirrored here?"**
   **No, and they aren't:** the left elbow bends while the right arm is
   straight. Each arm has its own target and they share only the torso.
@@ -495,9 +515,7 @@ Keep the slider window open. For anything else, have these ready:
 | If they ask for | Command (add `view:=muscleup.rviz` for the front view) |
 |---|---|
 | lower or higher | slider, or `bottom:=-1.2 top:=0.6` |
-| side to side | `case:=side` |
-| front and back of the bar | `case:=swing` |
-| twist | `case:=twist` |
+| side to side | *Pelvis sideways* slider (front view), or `sideways:=0.2` |
 | uneven bars, bigger gap | `case:=uneven dz:=0.35` |
 | a different asymmetry | `case:=asym dz:=0.30 low:=-0.75` |
 | only prescribe height | `case:=reach dz:=0.10 mode:=height` |
@@ -506,6 +524,7 @@ Keep the slider window open. For anything else, have these ready:
 | the 7th DOF | `case:=chicken`, then `sync:=false`, then `pose:=straight` |
 | bent arms at both ends | `bottom:=-0.73 top:=0.12` |
 | uneven bars, whole muscle-up | *Bar offset* slider, or `offset:=0.2` |
+| wider or narrower grip | *Hand spacing* slider, or `spacing:=0.7` |
 
 **The chicken dance (7th DOF):** the shoulder-roll goal swings 0.20 ↔ 1.2
 rad. The hands move 0.1 mm and the torso 6 mm: nothing else moves, which

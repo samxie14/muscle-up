@@ -64,7 +64,11 @@ while still in range: the hang is at −0.78 and the support at +0.19
 A **slider window** opens with it: *Bottom* is the pelvis
 height in the hang, *Top* is the height in support, *Bar offset* splits the
 bar into two uneven bars (+: right bar higher, −: left bar higher; each bar
-moves half the offset, up to ±0.40). Drag Bottom below
+moves half the offset, up to ±0.40), *Hand spacing* is the distance
+between the hands along the bar (0.25 to 0.85, default 0.44), *Pelvis
+sideways* moves the pelvis along the bar (world y: + robot's left, −
+robot's right, up to ±0.25; use the front view, `view:=muscleup.rviz`, to
+see it). Drag Bottom below
 −0.80 (too low: arms straight) and Top above +0.21 (too high: arms
 locked out) to test both limits in one motion. The window shows the
 commanded vs actual height and how far short the torso stops. Drag them
@@ -86,21 +90,6 @@ ros2 launch muscleup final.launch.py case:=extend_low target:=-1.5
 Straight arms at the top: support → pushed up past lockout → back → lower:
 ```bash
 ros2 launch muscleup final.launch.py case:=extend_high
-```
-
-Side to side (too far left, then too far right):
-```bash
-ros2 launch muscleup final.launch.py case:=side view:=muscleup.rviz
-```
-
-Front and back of the bar:
-```bash
-ros2 launch muscleup final.launch.py case:=swing
-```
-
-Twist (pelvis turned left and right):
-```bash
-ros2 launch muscleup final.launch.py case:=twist view:=muscleup.rviz
 ```
 
 Two bars at different heights, one hand on each:
@@ -147,9 +136,10 @@ ros2 launch muscleup final.launch.py case:=extend_low damping:=false
 ```
 
 Options: `view:=muscleup.rviz` is the front view (default: side).
-`target` (extend_low/extend_high: pelvis height; side/swing: distance;
-twist: angle), `dz` (uneven/asym/reach: how much higher the right grip
+`target` (extend_low/extend_high: pelvis height), `dz` (uneven/asym/reach: how much higher the right grip
 is), `low` (asym), `pose` (chicken: hang, pull, straight), `sync`, `out`
 (chicken), `bottom`, `top` (muscleup: hang / support pelvis height),
 `offset` (muscleup: right bar minus left bar height, ±0.40),
+`spacing` (muscleup: distance between the hands, 0.25 to 0.85),
+`sideways` (muscleup: pelvis y, + robot's left, ±0.25),
 `sliders` (muscleup: false = no window), `mode` (full, pos, upright, height), `priority`, `damping`.

@@ -50,7 +50,7 @@ solutions, Set 7). The numbers were measured offline by running the same
 25. [The final IK](#25-the-final-ik)
 26. [Straight arms at the bottom (`extend_low`)](#26-straight-arms-at-the-bottom-extend_low)
 27. [Straight arms at the top (`extend_high`)](#27-straight-arms-at-the-top-extend_high)
-28. [Side to side, front to back, twist](#28-side-to-side-front-to-back-twist)
+28. [Side to side: the pelvis sideways slider](#28-side-to-side-the-pelvis-sideways-slider)
 29. [Two grips, one torso: uneven bars and asymmetric grips](#29-two-grips-one-torso-uneven-bars-and-asymmetric-grips)
 30. [How much of the torso must you prescribe?](#30-how-much-of-the-torso-must-you-prescribe)
 31. [The seventh DOF: the chicken dance](#31-the-seventh-dof-the-chicken-dance)
@@ -176,6 +176,20 @@ reversals in one loop).
 
 Waypoints are given **relative to the bar**. For example, `HANG` z = −0.73
 means the pelvis is 0.73 m below the bar, at world z = 0.87.
+
+**Which way is which** (world frame, used by every keyframe, slider and
+number in this guide):
+
+| Axis | Points | In the muscle-up | Rotation about it | Sliders and options on it |
+|---|---|---|---|---|
+| **x** | forward, the way the robot faces | negative x = behind the bar; the body swings back (x ≈ −0.1) to get the chest over the bar | **roll** (tilting sideways) | — |
+| **y** | to the robot's **left**, **along the bar** | the hands are at y = ±0.22 (left +, right −); positive pelvis y = toward the left hand | **pitch** (leaning; + leans forward) | *Pelvis sideways* (`sideways`), *Hand spacing* (`spacing`) |
+| **z** | up | pelvis z below the bar in the hang (−0.78), above it in support (+0.19) | **yaw** (turning) | *Bottom*, *Top*, *Bar offset* (moves the bars in z) |
+
+So "right bar higher" means the bar at negative y is higher, and a positive
+sideways slider moves the pelvis toward the robot's left hand. In the side
+view (`muscleup_side.rviz`) you look along y and see x and z; use the front
+view (`muscleup.rviz`) to see sideways motion.
 
 ---
 
@@ -847,11 +861,13 @@ error, and the error the readout shows, is still the true one.
 **Why.** Without it, a torso target far out of reach is a huge, growing
 request. It goes into `J_t†` together with the grip rows, the damped least
 squares trades the two off, and the joints start to oscillate: 226 velocity
-reversals in one loop of `side`. With both caps removed, an `extend_low`
+reversals in one loop of the former `side` case (pelvis held 0.40 m sideways at the top of the pull; replaced by the sideways slider, still in git history). With both caps removed, an `extend_low`
 target of −1.5 gives 66 rad/s, 304 reversals, and the hands 66 mm off the
 bar.
 
-**Why 0.10 and not something else.** We swept it (one loop of each case):
+**Why 0.10 and not something else.** We swept it (one loop of each case;
+`side` is the former side-to-side case, pelvis 0.40 m sideways at the top
+of the pull):
 
 | `emax` | `side` reversals | `side` torso short | `asym` waist | `extend_low` recovery | normal muscle-up torso |
 |---|---|---|---|---|---|
@@ -1258,7 +1274,7 @@ pelvis at about −0.78. Each cell is the worst hand error / max joint speed
 | Grip rows stacked into task t | torso 30–90 cm off, even in the normal muscle-up |
 | Waist rows | waist rides to its 0.52 limit pressing to support |
 | Damping | about 400 velocity reversals at straight arms; loops don't repeat |
-| Torso error cap `emax` | 226 velocity reversals in `side` |
+| Torso error cap `emax` | 226 velocity reversals with the pelvis 0.40 m sideways (former `side` case) |
 | Speed cap `vmax` | 8.9 rad/s and 1.8 mm grip error dragging the slider to −1.2/+0.6 |
 | Both caps | 66 rad/s, 304 reversals, hands 66 mm off at target −1.5 |
 | Joint limits as primary rows | joints pass their limits (update 2: up to 4.5 rad) |
@@ -1611,7 +1627,7 @@ this is the short version to say out loud):
 
 | Cap | What it does | Why we need it | Why this value |
 |---|---|---|---|
-| `emax = 0.10` m / rad | the torso error fed back is at most 0.10, so the feedback asks for at most λ·0.10 = 2 m/s | an impossible target makes λe grow without bound; without the cap the joints oscillate (226 reversals in `side`) | largest value with no oscillation (0.15 oscillates); the normal muscle-up's error is only 17 mm, so it never acts there |
+| `emax = 0.10` m / rad | the torso error fed back is at most 0.10, so the feedback asks for at most λ·0.10 = 2 m/s | an impossible target makes λe grow without bound; without the cap the joints oscillate (226 reversals with the pelvis 0.40 m sideways) | largest value with no oscillation (0.15 oscillates); the normal muscle-up's error is only 17 mm, so it never acts there |
 | `vmax = 2.5` | after the secondary solve, scale all of `q̇_s` down so nothing is faster than 2.5 (joints rad/s, pelvis m/s and rad/s); the grip correction is added after | near straight arms one step can be too big for the linearization and the hands slip (8.9 rad/s, 1.8 mm on a big slider drag) | just above the normal muscle-up's own 2.30 peak, so it never acts there; lower values make the normal motion lag (48 mm at 1.5) |
 
 Both caps are our additions; the homework never asked for an unreachable
@@ -1684,23 +1700,35 @@ then ran up to 105 mm off. That's what the Set 7 3(c)-style elbow goal is for.
 
 ---
 
-## 28. Side to side, front to back, twist
+## 28. Side to side: the pelvis sideways slider
 
-**`side`** (top of the pull, pelvis slid 0.40 m left, then right):
+Side to side is now a slider in the muscle-up window (§34.7) instead of a
+separate case: it moves the pelvis along the bar, in world **y** (+ toward
+the robot's left hand, − toward its right; see §3), for the whole
+muscle-up. One loop each, after the slider has settled:
 
-* The wrist rolls reach their limits; the limit rows hold them and the
-  other joints take over. No elbow locks.
-* The torso stops 158 mm short sideways; hands 0.5 mm.
-* The sweep from far left to far right is the hardest moment (3.0 rad/s);
-  still no limit crossed and no oscillation.
+| pelvis y | hands | torso short (worst; sideways part) | elbow locked per 13 s loop | velocity reversals | joints at a limit |
+|---|---|---|---|---|---|
+| 0 | 0.2 mm | 17 mm (0) | 0 s | 0 | none |
+| +0.05 | 0.2 mm | 25 mm (16 mm) | 2.0 s | 1 | left elbow |
+| +0.10 | 0.4 mm | 47 mm (39 mm) | 5.1 s | 0 | both elbows |
+| +0.20 | 0.5 mm | 117 mm (105 mm) | 5.5 s | 2 | right elbow, left wrist roll |
+| ±0.25 | 0.4 mm | 154 mm (141 mm) | 6.3 s | 4 | far elbow, near wrist roll |
+| ±0.30 (not allowed) | 0.6 mm | 194 mm (180 mm) | 7.1 s | 33 | same |
+| +0.40 (not allowed) | 0.6 mm | 277 mm (262 mm) | 7.9 s | 142 | same |
 
-**`swing`** (pelvis 0.35 m in front of / behind the bar at the hang): the
-shoulder pitches reach their limits, and both arms go straight (t = 7.17).
-The torso stops 107 mm short (x 81 mm, z 70 mm). Hands 0.1 mm.
-
-**`twist`** (pelvis yaw ±1.6 rad at the top of the pull): the torso still
-follows (20 mm). To do so, the wrist pitches reach their limits. Hands
-0.5 mm, 2.6 rad/s.
+* **Sideways runs out fast.** The default heights already use nearly
+  straight arms, so 5 cm sideways is enough to lock an elbow at the
+  straight-arm hang. Moving toward the left hand, the **right** (far) arm
+  straightens and the **left** wrist roll hits its limit; mirrored for −y.
+* **What gives way:** the torso, sideways and in height. The hands stay on
+  and nothing passes a limit.
+* **Why the slider stops at ±0.25:** at 0.30 the joints start to oscillate
+  (33 reversals per loop). A smaller error cap (`emax` = 0.05) calms it,
+  but changes every other case, so we limit the slider instead.
+* **The caps here:** at 0.25 the error cap makes little difference
+  (0.02 → 170 mm short, 1 reversal; 0.10 and above → 154–160 mm, 4
+  reversals).
 
 ---
 
@@ -1887,7 +1915,7 @@ physically impossible versus what is merely different:**
    pass its stop, and a hand off the bar means the robot falls.
 2. **The torso and waist** (the rest of task t) give next. A pelvis a few
    cm off its path is just a slightly different motion. Every out-of-reach
-   test shows this: hands ≤ 0.5 mm while the torso falls 11–30 cm short.
+   test shows this: hands ≤ 0.6 mm while the torso falls 15–30 cm short.
 3. **The joint goal** (secondary: elbows in/out, wrists, elbow bend) gives
    to everything. With straight arms the chicken dance just stops, and
    nothing else is disturbed.
@@ -1950,15 +1978,21 @@ decide *how* the torso gives way: smoothly, at bounded speed.
 | `BOTTOM_REACH`, `TOP_REACH` | −0.80, +0.21 | slider readout reach limits | `scenarios.py` |
 | `RATE` | 0.3 m/s | slider target rate limit (heights and bar offset) | `node.py` |
 | `OFFSET_MAX` | 0.40 m | bar offset slider range | `scenarios.py` |
+| `SPACING_MIN`, `SPACING_MAX` | 0.25, 0.85 m | hand spacing slider range | `scenarios.py` |
+| `SIDEWAYS_MAX` | 0.25 m | pelvis sideways slider range | `scenarios.py` |
+| `Y_MISS` | 0.02 m | readout: sideways miss that counts as out of reach | `node.py` |
+| `STOPW`, `STOPLO`, `STOPHI` | table | measured pelvis stop heights vs hand spacing | `scenarios.py` |
 
 ---
 
 ## 34. The slider window: how it works
 
 Launching the default case (`ros2 launch muscleup final.launch.py`) opens a
-small window next to RViz with three sliders: the **bottom** (hang) pelvis
-height and the **top** (support) pelvis height, both relative to the bar,
-and the **bar offset**, which splits the bar into two uneven bars (§34.5).
+small window next to RViz with five sliders: the **bottom** (hang) pelvis
+height and the **top** (support) pelvis height, both relative to the bar
+(z), the **bar offset**, which splits the bar into two uneven bars (§34.5),
+the **hand spacing** along the bar (§34.6), and the **pelvis sideways**
+position along the bar (y, §34.7). Directions are in §3.
 It's the `Sliders` class at the bottom of `node.py`. `sliders:=false` turns
 it off; other cases don't open it.
 
@@ -2024,14 +2058,18 @@ or `in reach` (green). The node decides which, every tick:
 
 ```python
 cmd = tg['pd'][2] - PBAR[2]                            # commanded pelvis z, rel. bar
+(lo, hi) = reach_limits(spacing, offset)               # −0.80 / +0.21 at the defaults
 out_of_reach = (any('elbow' in n for n in out['locked'])      # an elbow is held at the 1.30 lock
-                or not (BOTTOM_REACH <= cmd <= TOP_REACH))    # or the command is past −0.80 / +0.21
+                or not (lo <= cmd <= hi)                      # or the command is past the reach limits
+                or abs(pc_y - pd_y) > Y_MISS)                 # or the torso misses sideways by > 2 cm
 ```
 
 * **Red** if an elbow is held on its lock row this tick (the arm is
   straight, so the body can't go further), **or** the commanded height is
-  past the reach limits. "Above"/"below" says which side of the target the
-  torso stopped.
+  past the reach limits, **or** the torso is more than 2 cm off sideways
+  (§34.7). The message says how far above/below, and left/right, of the
+  target the torso stopped.
+* The window shows commanded and actual **z** and **y**.
 * **Green** otherwise, including while the torso catches back up after
   being out of reach.
 
@@ -2061,7 +2099,7 @@ normal muscle-up uses nearly straight arms at both ends but stays in reach.
   when the window is laid out (`<Configure>` event), at the pixel
   `Scale.coords(value)` gives for that value. So you can always see how far
   you've dragged from the normal muscle-up.
-* **Reset to the normal muscle-up** puts all three sliders back at their
+* **Reset to the normal muscle-up** puts all five sliders back at their
   start values. The target then returns at 0.3 m/s, like any other drag.
 * If Tk can't open (no display), the node logs a warning and runs the normal
   muscle-up without the window.
@@ -2114,4 +2152,80 @@ pelvis still shifts toward the high bar by itself (up to 7 cm at 0.40).
 **The readout with uneven bars.** Red still means an elbow is locked, or
 the commanded height is past the reach limits. With an offset both limits
 move in by `|dz|/2`, because one bar is that much farther from the pelvis:
-bottom `−0.80 + |dz|/2`, top `+0.21 − |dz|/2`.
+bottom `−0.80 + |dz|/2`, top `+0.21 − |dz|/2`. (They also move with the
+hand spacing, §34.6; `reach_limits()` in `scenarios.py` does both.)
+
+### 34.6 The hand spacing slider
+
+**What it does.** The slider sets `w`, the distance between the two grip
+points along the bar (0.25 … 0.85 m, default 0.44 = 2 × `WIDTH`). Each hand
+sits `w/2` from the center. `spacing:=0.7` starts there.
+
+**How it reaches the IK.** Exactly like the bar offset: the node moves `w`
+toward the slider at most 0.3 m/s, and `sc.spacing(w, ẇ)` sets the grip
+fields `ly = ry = w/2 − WIDTH` on every keyframe. The hands' speed along
+the bar, `±ẇ/2`, is the grip feedforward `ẋ_d`. Nothing in the IK changes.
+
+**What the robot does.** A wider grip tilts the arms outward, so they reach
+less far vertically: the pelvis can't hang as low or press as high. One
+loop at the default heights, after the slider has settled, plus where the
+pelvis stops when asked to go much lower / higher:
+
+| `w` | hands | torso short (worst) | velocity reversals | pelvis stops at (bottom / top) |
+|---|---|---|---|---|
+| 0.20 (not allowed) | 1.9 mm | 30 mm | 17 | −0.79 / +0.20 |
+| 0.25 | 0.3 mm | 17 mm | 4 | −0.79 / +0.20 |
+| 0.35 | 0.1 mm | 15 mm | 0 | −0.79 / +0.20 |
+| **0.44** | **0.2 mm** | **17 mm** | **0** | **−0.78 / +0.19** |
+| 0.60 | 0.3 mm | 39 mm | 0 | −0.75 / +0.16 |
+| 0.70 | 0.4 mm | 73 mm | 0 | −0.71 / +0.13 |
+| 0.85 | 1.5 mm | 189 mm | 0 | −0.61 / +0.03 |
+| 0.95 (not allowed) | 21 mm | 349 mm | 15 | — |
+| 1.00 (not allowed) | 45 mm | 614 mm | thousands | — |
+
+Narrower than the default barely helps (the shoulders are about that far
+apart already); wider costs reach fast. Every allowed width repeats exactly
+loop to loop. Dragging 0.44 → 0.85 → 0.25 → back, and together with the bar
+offset: hands ≤ 1.5 mm.
+
+**Why 0.25 to 0.85.** Below 0.25 the hands nearly touch and the joints
+start to wobble. Past about 0.90 the arms can't reach both grip spots at
+all, whatever the pelvis does. That makes the **grip** infeasible, and the
+grip is the primary, the one task we never let give way. With nothing lower
+to absorb the error, the IK fails: the hands come off by centimeters and the
+joints thrash. Everything else in this project is a *torso* target out of
+reach, which the primary/secondary structure handles; this is the one limit
+it can't.
+
+**The readout.** The reach limits follow the measured stop heights in the
+table: `reach_limits(w, dz)` interpolates them (`STOPW`, `STOPLO`, `STOPHI`
+in `scenarios.py`), keeps the same 2 cm margin as at the default, then
+applies the bar offset's `|dz|/2`. So a wide grip turns the readout red at
+heights that are fine with the default grip, and red still means an elbow
+is locked or the command is past where the arms lock.
+
+### 34.7 The pelvis sideways slider
+
+**What it does.** The slider sets the pelvis's **y**: along the bar, +
+toward the robot's left hand, − toward its right (§3). Range ±0.25 m,
+default 0. It moves the pelvis's y on every keyframe, so the whole
+muscle-up happens off to one side. `sideways:=0.1` starts there. Watch it
+in the front view (`view:=muscleup.rviz`); the side view looks along y.
+
+**How it reaches the IK.** Like the other sliders: the node moves y toward
+the slider at most 0.3 m/s, and `sc.shift(y, ẏ)` sets the `y` field on
+every keyframe. Unlike the bar and hand sliders, this one moves the
+**torso** target, so `ẏ` is added to the torso's feedforward `v_d`. Nothing
+in the IK changes.
+
+**What the robot does:** §28 (table). In short: the far arm straightens and
+the near wrist roll hits its limit, the torso falls short sideways, the
+hands stay on, and past ±0.25 the joints start to oscillate.
+
+**The readout's sideways rule.** In height the readout can't use the
+tracking error, because the normal muscle-up lags up to 17 mm in z near the
+straight-arm hang. Sideways there is no such lag: with the pelvis in reach
+the torso tracks y exactly (0 mm in the normal muscle-up). So a sideways
+miss over 2 cm (`Y_MISS` in `node.py`) means the target is out of reach,
+and the readout turns red. Without this rule, the window would say green
+while the torso was 14 cm off sideways between elbow locks.

@@ -48,6 +48,8 @@ class Scenario():
         self.P      = np.array(rows)
         self.period = self.T[-1]
         self.dzdot  = 0.0                      # bar offset rate, sliders only
+        self.wdot   = 0.0                      # hand spacing rate, sliders only
+        self.ydot   = 0.0                      # pelvis sideways rate, sliders only
 
     def heights(self, bottom, top):
         # bottom and top knot heights, muscleup only
@@ -61,6 +63,17 @@ class Scenario():
         self.P[:, FIELDS.index('lz')] = -dz/2
         self.P[:, FIELDS.index('rz')] =  dz/2
         self.dzdot = dzdot
+
+    def spacing(self, w, wdot=0.0):
+        # hand spacing, muscleup only, each hand w/2 from center along bar
+        self.P[:, FIELDS.index('ly')] = w/2 - WIDTH
+        self.P[:, FIELDS.index('ry')] = w/2 - WIDTH
+        self.wdot = wdot
+
+    def shift(self, y, ydot=0.0):
+        # pelvis sideways (world y, + toward robot's left), muscleup only
+        self.P[:, FIELDS.index('y')] = y
+        self.ydot = ydot
 
     def vel(self, k):
         # knot velocity, 0 at ends and holds
@@ -87,10 +100,10 @@ class Scenario():
               + fd['roll'] * (Rotz(f['yaw']) @ Roty(f['pitch']) @ nx()))
         hand  = {'left':  PBAR + pxyz(0,  WIDTH + f['ly'], f['lz']),
                  'right': PBAR + pxyz(0, -WIDTH - f['ry'], f['rz'])}
-        vhand = {'left':  vxyz(0,  fd['ly'], fd['lz'] - self.dzdot/2),
-                 'right': vxyz(0, -fd['ry'], fd['rz'] + self.dzdot/2)}
+        vhand = {'left':  vxyz(0,  fd['ly'] + self.wdot/2, fd['lz'] - self.dzdot/2),
+                 'right': vxyz(0, -fd['ry'] - self.wdot/2, fd['rz'] + self.dzdot/2)}
         return {'pd':    PBAR + pxyz(f['x'], f['y'], f['z']),
-                'vd':    vxyz(fd['x'], fd['y'], fd['z']),
+                'vd':    vxyz(fd['x'], fd['y'] + self.ydot, fd['z']),
                 'Rd':    Rd, 'wd': wd,
                 'hand':  hand, 'vhand': vhand,
                 'qgoal': joint_goal(f['hip'], f['knee'], f['sl'], f['sr']),
@@ -122,9 +135,31 @@ TOP    =  0.19
 # bar offset slider range, past this the joints start to oscillate
 OFFSET_MAX = 0.40
 
-def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, **kw):
+# hand spacing slider range, total grip width, outside this the joints
+# oscillate (narrow) or the grip itself can't be reached (wide)
+SPACING_MIN = 0.25
+SPACING_MAX = 0.85
+
+# where the pelvis stops (bottom, top) vs hand spacing, measured offline
+STOPW  = (0.25,   0.30,   0.35,   0.44,   0.50,   0.60,   0.70,   0.80,   0.85)
+STOPLO = (-0.792, -0.792, -0.790, -0.780, -0.771, -0.746, -0.709, -0.651, -0.606)
+STOPHI = (0.203,  0.203,  0.201,  0.193,  0.184,  0.161,  0.126,  0.072,  0.032)
+
+def reach_limits(spacing=2*WIDTH, offset=0.0):
+    # readout reach limits, shifted by the spacing's stop heights and in by
+    # half the bar offset (the far bar)
+    lo = BOTTOM_REACH + np.interp(spacing, STOPW, STOPLO) - np.interp(2*WIDTH, STOPW, STOPLO)
+    hi = TOP_REACH    + np.interp(spacing, STOPW, STOPHI) - np.interp(2*WIDTH, STOPW, STOPHI)
+    return (lo + abs(offset)/2, hi - abs(offset)/2)
+
+# pelvis sideways slider range, past this the joints start to oscillate
+SIDEWAYS_MAX = 0.25
+
+def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, spacing=2*WIDTH, sideways=0.0, **kw):
     '''muscle-up, bottom and top set hang and support heights, offset
-       raises the right bar offset/2 and lowers the left bar offset/2'''
+       raises the right bar offset/2 and lowers the left bar offset/2,
+       spacing is the distance between the hands along the bar, sideways
+       moves the pelvis along the bar (world y, + robot's left)'''
     sc = Scenario('muscleup', [
         (0.0, HANG), (1.5, HANG),                 # hold bottom
         (3.5, PULL), (5.0, DIP),                  # pull, transition
@@ -138,7 +173,10 @@ def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, **kw):
     sc.top_knots    = [4, 5]                      # support knots
     sc.heights(bottom, top)
     sc.offset(offset)
-    sc.about += f'  Bottom z={bottom:+.2f}, top z={top:+.2f}, bar offset {offset:+.2f}.'
+    sc.spacing(spacing)
+    sc.shift(sideways)
+    sc.about += (f'  Bottom z={bottom:+.2f}, top z={top:+.2f}, bar offset {offset:+.2f}, '
+                 f'hand spacing {spacing:.2f}, pelvis y {sideways:+.2f}.')
     return sc
 
 def extend_low(target=-0.95, **kw):
@@ -171,41 +209,6 @@ def extend_high(target=0.40, **kw):
         '(past arm lockout), hold, return, lower.',
         notes=[(6.5, 'pressing past lockout'), (8.5, 'holding out of reach'),
                (10.5, 'target coming back'), (12.5, 'back in support'), (13.0, 'lower')], **kw)
-
-def side(target=0.40, **kw):
-    '''side to side past reach, left then right'''
-    L = dict(PULL, y= target)
-    R = dict(PULL, y=-target)
-    return Scenario('side', [
-        (0.0, HANG), (1.0, HANG), (3.0, PULL), (3.5, PULL),
-        (5.5, L), (7.0, L),                    # far left
-        (10.0, R), (11.5, R),                  # far right
-        (13.5, PULL), (14.0, PULL), (16.0, HANG)],
-        f'Top of the pull, then pelvis y=+{target} (left), sweep to y=-{target} (right), back.',
-        notes=[(3.5, 'sliding left'), (5.5, 'holding left'), (7.0, 'sweeping right'),
-               (10.0, 'holding right'), (11.5, 'back to center'), (14.0, 'lower')], **kw)
-
-def swing(target=0.35, **kw):
-    '''front to back past reach'''
-    F = dict(HANG, x= target)
-    B = dict(HANG, x=-target)
-    return Scenario('swing', [
-        (0.0, HANG), (1.0, HANG),
-        (3.0, F), (4.5, F), (7.5, B), (9.0, B), (11.0, HANG)],
-        f'Hang, pelvis x=+{target} (in front of the bar), then x=-{target} (behind), back.',
-        notes=[(1.0, 'forward'), (3.0, 'holding forward'), (4.5, 'swinging back'),
-               (7.5, 'holding back'), (9.0, 'return')], **kw)
-
-def twist(target=1.6, **kw):
-    '''pelvis yaw past reach, left then right'''
-    L = dict(PULL, yaw= target)
-    R = dict(PULL, yaw=-target)
-    return Scenario('twist', [
-        (0.0, HANG), (1.0, HANG), (3.0, PULL), (3.5, PULL),
-        (5.5, L), (6.5, L), (9.5, R), (10.5, R), (12.5, PULL), (13.0, PULL), (15.0, HANG)],
-        f'Top of the pull, then yaw the pelvis +{target} rad, sweep to -{target}, back.',
-        notes=[(3.5, 'turning left'), (5.5, 'holding'), (6.5, 'turning right'),
-               (9.5, 'holding'), (10.5, 'back'), (13.0, 'lower')], **kw)
 
 def uneven(dz=0.20, **kw):
     '''uneven bars, right bar dz higher, pull-up'''
@@ -261,7 +264,7 @@ def chicken(pose='pull', sync=True, out=1.2, **kw):
         notes=[(1.0, 'flapping'), (10.0, 'done')], **kw)
 
 SCENARIOS = {'muscleup': muscleup, 'extend_low': extend_low, 'extend_high': extend_high,
-             'side': side, 'swing': swing, 'twist': twist, 'uneven': uneven,
+             'uneven': uneven,
              'asym': asym, 'reach': reach, 'chicken': chicken}
 
 def make(name, **options):
