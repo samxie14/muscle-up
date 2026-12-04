@@ -21,7 +21,10 @@ Numbers were measured offline (the offline checker `run.py`, removed from the pa
 
 * Put the slider window next to RViz, not on top of it. Its readout
   (commanded z, actual z, how far short) is the only place the requested
-  vs achieved height is shown.
+  vs achieved height is shown. Green: in reach. Red: out of reach (an
+  elbow is at the lockout, or the target is past where the arms go
+  straight). Orange: back in reach, torso still catching up. The blue
+  triangle under each slider marks the start value.
 * Have the clips ready in case RViz or the VM misbehaves.
 
 ---
@@ -216,15 +219,20 @@ commanded 17 cm past reach → hold → back → a normal pull-up.
 
 * **Requested vs achieved:** the window shows commanded z going down while
   actual z stops at about −0.78 to −0.80, and the red "OUT OF REACH: torso
-  stops X cm below the target".
+  stops X cm above the target".
+* **Why the normal muscle-up stays green:** near the bottom the torso lags
+  about 1 cm (damping near straight arms), but no elbow reaches the lockout,
+  so it is still in reach. The readout goes red only when the arm is
+  actually straight, not on a small tracking error.
 * **The grips hold:** the hands stay on the bar the whole time.
 * **What gives way:** only the torso height. It stops where the arms are
   straight.
 * **The terminal** prints "left arm straight (elbow at the lockout): out
   of reach" and the same for the right. Both go together because the case
   is symmetric.
-* **Recovery:** as soon as the target is back in reach, the torso catches
-  up and the motion carries on as normal.
+* **Recovery:** as soon as the target is back in reach, the readout turns
+  orange while the torso catches up, then green, and the motion carries on
+  as normal.
 
 **Know (`extend_low`, target −0.95):**
 

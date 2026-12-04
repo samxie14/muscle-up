@@ -42,6 +42,9 @@ IKOPTS  = ('mode', 'priority', 'damping')
 # slider height rate limit m/s
 RATE = 0.3
 
+# slider readout, torso this far off target while in reach is catching up
+CATCHUP = 0.02
+
 def parse(given):
     # {'target': '-1.0', 'sync': 'false'} -> {'target': -1.0, 'sync': False}
     opts = {}
@@ -98,7 +101,7 @@ class FinalNode(Node):
         if self.case == 'muscleup' and opts.get('sliders', True) is not False:
             z = self.sc.P[:, 2]
             self.hz  = [z[self.sc.bottom_knots[0]], z[self.sc.top_knots[0]]]
-            self.win = Sliders(self.hz[0], self.hz[1], BOTTOM_REACH, TOP_REACH)
+            self.win = Sliders(self.hz[0], self.hz[1])
             self.get_logger().info(
                 f"Slider window: bottom out of reach below {BOTTOM_REACH:+.2f}, "
                 f"top out of reach above {TOP_REACH:+.2f}")
@@ -142,8 +145,13 @@ class FinalNode(Node):
         # ik step
         tg  = self.sc.target(self.t)
         out = self.g1.step(tg)
+        # slider readout, out of reach if an elbow is at the lockout or the
+        # target is past where the arms go straight, not just tracking error
         if self.win is not None:
-            (self.win.cmd, self.win.actual) = (tg['pd'][2] - PBAR[2], self.g1.p[2] - PBAR[2])
+            cmd = tg['pd'][2] - PBAR[2]
+            out_of_reach = (any('elbow' in n for n in out['locked'])
+                            or not (BOTTOM_REACH <= cmd <= TOP_REACH))
+            self.win.state = (cmd, self.g1.p[2] - PBAR[2], out_of_reach)
 
         # log phases and first limit per arm per loop
         tloop = self.t % self.sc.period
@@ -177,14 +185,14 @@ class FinalNode(Node):
 #   Slider Window
 #
 #   tk window with bottom and top pelvis height sliders for muscleup,
-#   runs in own thread, node reads bottom/top and writes cmd/actual
+#   start values marked under each slider, runs in own thread, node
+#   reads bottom/top and writes state (cmd, actual, out of reach)
 #
 class Sliders():
-    def __init__(self, bottom, top, bottom_reach, top_reach):
+    def __init__(self, bottom, top):
         (self.bottom, self.top) = (bottom, top)
         self.default            = (bottom, top)
-        (self.breach, self.treach) = (bottom_reach, top_reach)
-        (self.cmd, self.actual) = (None, None)
+        self.state              = None
         self.ok = True
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -198,22 +206,33 @@ class Sliders():
             return
         root.title('Muscle-up heights')
 
-        def slider(row, text, lo, hi, value, reach, side, setter):
+        def slider(row, text, lo, hi, value, setter):
             tk.Label(root, text=text, font=('Sans', 11, 'bold')).grid(
                 row=row, column=0, sticky='w', padx=10, pady=(10, 0))
             var = tk.DoubleVar(value=value)
             s = tk.Scale(root, from_=lo, to=hi, resolution=0.01, orient='horizontal',
                          length=380, variable=var, command=lambda v: setter(float(v)))
-            s.grid(row=row + 1, column=0, padx=10)
-            tk.Label(root, text=f'arms straight at z ≈ {reach:+.2f}  '
-                                f'({side} that is out of reach)', fg='gray30').grid(
-                row=row + 2, column=0, sticky='w', padx=10)
-            return var
+            s.grid(row=row + 1, column=0, padx=10, sticky='w')
+            mark = tk.Canvas(root, height=16, highlightthickness=0)
+            mark.grid(row=row + 2, column=0, padx=10, sticky='we')
+            return (var, s, mark, value)
 
-        vb = slider(0, 'Bottom (hang) pelvis z, m', -1.20, -0.50, self.bottom,
-                    self.breach, 'below', lambda v: setattr(self, 'bottom', v))
-        vt = slider(3, 'Top (support) pelvis z, m', -0.05,  0.60, self.top,
-                    self.treach, 'above', lambda v: setattr(self, 'top', v))
+        sb = slider(0, 'Bottom (hang) pelvis z, m', -1.20, -0.50, self.bottom,
+                    lambda v: setattr(self, 'bottom', v))
+        st = slider(3, 'Top (support) pelvis z, m', -0.05,  0.60, self.top,
+                    lambda v: setattr(self, 'top', v))
+        (vb, vt) = (sb[0], st[0])
+
+        # start marker, triangle under the slider at its start value,
+        # redrawn once the slider is laid out
+        def marker(s, mark, value):
+            x = s.coords(value)[0]
+            mark.delete('all')
+            mark.create_polygon(x - 6, 14, x + 6, 14, x, 3, fill='royalblue')
+            mark.create_text(x + 9, 9, text=f'start {value:+.2f}', anchor='w',
+                             fill='royalblue', font=('Sans', 9))
+        for (var, s, mark, value) in (sb, st):
+            s.bind('<Configure>', lambda e, s=s, mark=mark, value=value: marker(s, mark, value))
 
         def reset():
             (b, t) = self.default
@@ -226,13 +245,18 @@ class Sliders():
         status.grid(row=7, column=0, sticky='w', padx=10, pady=(0, 10))
 
         def poll():
-            if self.cmd is not None:
-                short = self.cmd - self.actual
-                txt = (f'commanded z {self.cmd:+.3f}   actual z {self.actual:+.3f}\n'
-                       + (f'OUT OF REACH: torso stops {100*abs(short):.1f} cm '
-                          + ('above' if short < 0 else 'below') + ' the target'
-                          if abs(short) > 0.01 else 'in reach'))
-                status.config(text=txt, fg='firebrick' if abs(short) > 0.01 else 'darkgreen')
+            if self.state is not None:
+                (cmd, actual, out) = self.state
+                short = cmd - actual
+                where = f"{100*abs(short):.1f} cm {'above' if short < 0 else 'below'} the target"
+                if out:
+                    (txt, color) = (f'OUT OF REACH: torso stops {where}', 'firebrick')
+                elif abs(short) > CATCHUP:
+                    (txt, color) = (f'in reach, catching up: {where}', 'darkorange')
+                else:
+                    (txt, color) = ('in reach', 'darkgreen')
+                status.config(text=f'commanded z {cmd:+.3f}   actual z {actual:+.3f}\n' + txt,
+                              fg=color)
             root.after(100, poll)
         poll()
         root.mainloop()
