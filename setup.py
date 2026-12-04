@@ -1,12 +1,12 @@
 from setuptools import setup
 from glob import glob
 
-package_name = 'muscleup_update1'
+package_name = 'muscleup_final'
 
 setup(
     name=package_name,
-    version='0.0.3',
-    packages=[package_name, 'muscleup_update2'],
+    version='1.0.0',
+    packages=[package_name],
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
@@ -22,8 +22,7 @@ setup(
     license='TODO',
     entry_points={
         'console_scripts': [
-            'typewriter = muscleup_update1.typewriter:main',
-            'muscleup   = muscleup_update2.muscleup:main',
+            'final = muscleup_final.node:main',
         ],
     },
 )
