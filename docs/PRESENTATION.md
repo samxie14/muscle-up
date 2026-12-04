@@ -16,18 +16,28 @@ follow the lecture notes: `q_c`, `ẋ_r = ẋ_d + λe`, `J_p`/`J_t`, `q̇_s`,
 * Build and source once (`commands.md` sections 1–2).
 * Open two Ubuntu terminals, both sourced. Have these ready to paste:
 
+The three demos:
+
+| Part | Demo | Command |
+|---|---|---|
+| 1, 3, 4, 5 | 1. muscle-up with sliders | `ros2 launch muscleup final.launch.py` (part 5: add `view:=muscleup.rviz`) |
+| 6 | 2. typewriter | `ros2 launch muscleup final.launch.py case:=typewriter view:=muscleup.rviz` |
+| 7 | 3. chicken dance | `ros2 launch muscleup final.launch.py case:=chicken view:=muscleup.rviz` |
+
+Backups, in case a slider misbehaves:
+
 | Part | Command |
 |---|---|
-| 1, 3, 4 | `ros2 launch muscleup final.launch.py` |
-| 3 (scripted backup) | `ros2 launch muscleup final.launch.py case:=extend_low` |
-| 4 (scripted backup) | `ros2 launch muscleup final.launch.py case:=extend_high` |
+| 3 | `ros2 launch muscleup final.launch.py case:=extend_low` |
+| 4 | `ros2 launch muscleup final.launch.py case:=extend_high` |
 | 5 | `ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz` |
 
 * Put the slider window next to RViz, not on top of it. Its readout
-  (commanded z, actual z, how far short) is the only place the requested
-  vs achieved height is shown. Green: in reach. Red: out of reach (an
-  elbow is at the lockout, or the target is past where the arms go
-  straight). The blue
+  (commanded vs actual z, and y in the typewriter, and how far short) is
+  the only place the requested vs achieved position is shown. Green: in reach. Red: out of
+  reach (an elbow is at the lockout; in the muscle-up, the target is past
+  where the arms go straight; in the typewriter, the torso misses sideways
+  by more than 3 cm). The blue
   triangle under each slider marks the start value.
 * Have the clips ready in case RViz or the VM misbehaves.
 
@@ -348,7 +358,7 @@ hands 0.9 mm.
   drift).
 
 * **"What would happen with no damping / no priority?"** Offer to show it
-  (section 6): `damping:=false` chatters, and `priority:=false` pulls the
+  (section 8): `damping:=false` chatters, and `priority:=false` pulls the
   hands 53 mm off the bar.
 
 ---
@@ -401,54 +411,64 @@ brought back).
 
 ---
 
-## 5. Asymmetric grips
+## 5. Uneven bars and grip width (demo 1 sliders)
 
-**Show:** `ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz`
-(front view). Watch the terminal for which arm goes straight first.
+**Show:** the same muscle-up window. The front view shows this best: Ctrl+C
+and relaunch with `ros2 launch muscleup final.launch.py view:=muscleup.rviz`.
 
-The case, in order:
-
-1. A **feasible** asymmetric grip: right hand 0.10 m higher and 0.05 m
-   wider, bent-arm hang (pelvis −0.62). Everything is met.
-2. **Raise the right grip** toward +0.45 m, hold, bring it back.
-3. **Lower the torso** toward −0.85 instead, hold, bring it back.
+1. **Bar offset:** drag it to +0.20 and let a loop play, then to +0.40.
+   The readout goes red at the hang and at the top. Drag back to 0.
+2. **Hand spacing:** drag it to 0.70, then 0.85, and watch the hang get
+   shallower. Press *Reset to the start*.
 
 **Say:**
 
+* **Directions** (front view): y is along the bar, + the robot's left;
+  z is up. *Bar offset* + means the right bar is higher, − the left. Each
+  bar moves half the offset, up to ±0.40, and the hands follow the bars at
+  0.3 m/s.
 * **Two grips, one torso:** each hand has its own target, and its 5 rows
-  are separate rows of the primary. Nothing in the IK is special for this
-  case.
+  are separate rows of the primary. Nothing in the IK is special for this.
   The bars are drawn from the targets.
-* **The right arm limits first:** it goes straight once its grip is about
-  0.20 m up.
-* **What's preserved:** both grips (≤ 0.5 mm) and the joint limits. The
-  torso orientation also mostly holds (roll 2.6°): those rows can still be
-  met.
-* **What adjusts:** the torso position. At worst it's 27 cm higher and
-  10 cm closer to the high hand than commanded. The **left arm absorbs it**:
-  its elbow bends further (−0.30 → −0.60) as the body is pulled up toward
-  the right grip. The waist barely moves (≤ 0.05 rad).
-* **Lowering the torso instead:** again the right arm goes straight first
-  (command about −0.72), while the left elbow is still bent.
-* **This is where the priority shows:** hands first, then torso, and the
-  torso gives way in exactly the direction the limiting arm needs.
+* **The robot keeps doing the muscle-up as far as its arms allow:** the arm
+  on the higher bar runs out at the hang, the arm on the lower bar at the
+  top. The readout goes red; the hands stay on (≤ 0.5 mm). Back to 0 and
+  it recovers.
+* **A wider grip tilts the arms out,** so they reach less far up and down:
+  the pelvis stops higher in the hang, and the readout's limits move with
+  the spacing.
 
 **Know:**
 
 | | |
 |---|---|
-| right arm straight | at right grip ≈ +0.20 m (t = 2.37) |
-| worst torso | 272 mm high, 105 mm toward the right hand, 60 mm in x, roll 2.6° |
-| left elbow | −0.30 → −0.60 (more bent) |
-| hands | ≤ 0.5 mm |
-| recovery | within 0.2 s; the next loop repeats exactly |
+| bar offset ±0.40 | torso up to 20 cm short; elbows locked about 8 s of the 13 s loop; hands ≤ 0.5 mm |
+| hand spacing 0.70 / 0.85 | pelvis stops at −0.71 / −0.61 in the hang (−0.78 at 0.44); hands ≤ 1.5 mm |
+| scripted | `offset:=0.2`, `spacing:=0.7` |
 
 **Likely questions:**
 
-* **"Why the right arm?"**
-  **The arm whose grip is farther from its shoulder uses up its reach
-  first.** Both arms hang from the same torso, so raising the right grip
-  and lowering the torso both lengthen the right arm's required reach.
+* **"Why `full` and not `upright` for uneven bars here?"**
+  **Freeing the roll for the whole muscle-up lets the body roll about 100°
+  sideways over the bar;** keeping the orientation prescribed keeps it
+  level.
+
+* **"Why does the spacing slider stop at 0.85?"**
+  **At about 0.90 m the arms can't reach both grip spots at all.** That
+  breaks the grip, the one task we never let give, so nothing lower down
+  can absorb it and the IK fails (hands 2–4 cm off, joints thrashing).
+  Below 0.25 the joints start to wobble.
+
+* **"What about asymmetric grips: which arm runs out first?"**
+  **The arm whose grip is farther from its shoulder.** Backup:
+  `case:=asym view:=muscleup.rviz` (feasible asymmetric grip, then the
+  right grip raised toward +0.45, then the torso lowered toward −0.85). The
+  right arm goes straight once its grip is about 0.20 m up. The hands stay
+  on (≤ 0.5 mm) and the torso gives way: at worst 27 cm high and 10 cm
+  toward the high hand. The **left arm absorbs it**: its elbow bends
+  further (−0.30 → −0.60). The waist barely moves (≤ 0.05 rad). Hands
+  first, then torso, and the torso gives way in exactly the direction the
+  limiting arm needs.
 
 * **"How much of the torso should you prescribe for asymmetric grips?"**
   **Height, lean and yaw; leave the sideways shift and roll free.** From
@@ -464,74 +484,137 @@ The case, in order:
   Prescribing everything over-constrains. Prescribing only the height
   under-constrains: the body wanders.
 
-* **"What about uneven bars?"**
-  **Same idea:** `case:=uneven` (right bar 0.20 m higher, `upright` mode).
-  Hands 0.2 mm and torso 12 mm. The pelvis slides up to 10 cm toward the
-  high bar and rolls up to 16°.
-
-* **"Can it do the whole muscle-up on uneven bars?"** **Show it live:**
-  in the muscle-up launch, drag the *Bar offset* slider (+ right bar
-  higher, − left bar higher, up to ±0.40). Each bar moves half the offset,
-  and the hands follow the bars at 0.3 m/s. The robot keeps doing the
-  muscle-up as far as its arms allow: the arm on the higher bar runs out at
-  the hang, the arm on the lower bar at the top, the readout goes red, and
-  the hands stay on (≤ 0.5 mm). At ±0.40 the torso falls up to 20 cm
-  short and the elbows are locked for about 8 s of the 13 s loop. Back to
-  0 and it recovers. Scripted: `offset:=0.2`.
-  **Why `full` and not `upright` here:** freeing the roll for the whole
-  muscle-up lets the body roll about 100° sideways over the bar; keeping
-  the orientation prescribed keeps it level.
-
-* **"What if the pelvis is off to one side?"** **Show it live** (front
-  view, `view:=muscleup.rviz`): drag *Pelvis sideways*. y is along the
-  bar: + is the robot's left, − its right (x is forward, the way the robot
-  faces; z is up). Up to ±0.25 m. The arm on the far side runs out of
-  reach first, and the near wrist roll hits its limit. At 0.05 m the far
-  elbow already locks at the straight-arm hang; at 0.25 m the torso falls
-  14 cm short sideways. The hands stay on (≤ 0.6 mm), and the readout
-  shows commanded vs actual y too. **Why only ±0.25:** at 0.30 the joints
-  start to oscillate (33 velocity reversals per loop, 142 at 0.40).
-
-* **"What if the hands are wider or closer together?"** **Show it live:**
-  drag *Hand spacing* (0.25 to 0.85 m, default 0.44). A wider grip tilts
-  the arms out, so they reach less far up and down: at 0.70 the pelvis
-  stops at −0.71 instead of −0.78, at 0.85 at −0.61, and the readout's
-  limits move with it. The hands stay on (≤ 1.5 mm). **Why it stops at
-  0.85:** at about 0.90 m the arms can't reach both grip spots at all.
-  That breaks the grip, the one task we never let give, so nothing lower
-  down can absorb it and the IK fails (hands 2–4 cm off, joints
-  thrashing). Below 0.25 the joints start to wobble.
-
 * **"Could the arms be mirrored here?"**
-  **No, and they aren't:** the left elbow bends while the right arm is
-  straight. Each arm has its own target and they share only the torso.
+  **No, and they aren't:** each arm has its own target and they share only
+  the torso. With uneven bars one elbow bends while the other is straight.
 
 ---
 
-## 6. Discussion
+## 6. The typewriter: side to side in the pull-up (demo 2)
 
-Keep the slider window open. For anything else, have these ready:
+**Show:** `ros2 launch muscleup final.launch.py case:=typewriter view:=muscleup.rviz`
+(front view). Each 13 s loop: straight-arm hang → pull-up → side to side
+twice (left, right, left, right) → middle → lower. Its own window has one
+slider, *Side-to-side amplitude*, starting at 0.
+
+1. **Amplitude 0:** let one loop play. It's a plain pull-up and lower.
+2. **Small:** drag to 0.10. Each swing now goes 10 cm toward each hand.
+   Green.
+3. **To the limit:** drag to 0.20, then 0.40. Red at each side from about
+   0.20.
+4. **Back:** drag to 0 or press *Reset to the start*.
+
+**Say:**
+
+* **Directions:** y is along the bar, + the robot's left, − its right
+  (x is forward, the way the robot faces; z is up). The slider is the
+  swing's size, 0 to 0.40 m.
+* **Only the torso target changes.** The swing keyframes get pelvis
+  `y = ±A`; the spline through them is `A` times a fixed pattern. When the
+  slider moves, that rate is fed forward into `ẋ_d` too. The hands'
+  targets don't change. Nothing in the IK is special for this case.
+* **Why the pull-up position:** the elbows are bent, so there is room to
+  move. At the straight-arm hang, 5 cm sideways was already enough to lock
+  an elbow.
+* **What limits first: the near wrist roll,** at about 0.20 m. Swinging
+  toward the left hand, the left forearm has to twist to keep the hand's
+  axis along the bar, and the left wrist roll reaches its limit. Its limit
+  row is in the primary, so it holds; the body can't follow further.
+* **What gives way: the torso, sideways, at each side.** The hands stay on
+  (≤ 0.7 mm), the elbows stay bent, nothing passes a limit. On the way back
+  to the middle the torso catches up.
+
+**Know** (one loop at each amplitude):
+
+| amplitude | hands | torso short sideways | at a limit | readout |
+|---|---|---|---|---|
+| 0.10 | 0.1 mm | 13 mm | none | green |
+| 0.15 | 0.2 mm | 21 mm | none | green |
+| 0.20 | 0.4 mm | 38 mm | near wrist roll | red at the sides |
+| 0.30 | 0.7 mm | 119 mm | near wrist roll | red at the sides |
+| 0.40 | 0.7 mm | 243 mm | near wrist roll | red at the sides |
+
+**Likely questions:**
+
+* **"Why is the torso 1–2 cm off even when it's in reach?"**
+  **The torso is the lower-priority task, with damping γ_t = 0.05, and the
+  swing is a moving target,** so it trails a little. It grows as the arms
+  twist toward the wrist limit.
+
+* **"When does the window turn red?"**
+  **When the torso misses sideways by more than 3 cm, or an elbow locks.**
+  The elbows never lock here, so without the sideways rule the window
+  would stay green while the torso is 24 cm off. In reach it trails at
+  most 21 mm (at 0.15), so 3 cm leaves a margin; from 0.20 it's over.
+
+* **"Why stop the slider at 0.40?"**
+  **By then the torso is already 24 cm short at each side; further shows
+  nothing new.** From 0.20 there are a few velocity reversals per loop
+  (7 at 0.20, 20 at 0.40) as the wrist limit rows switch on and off; the
+  hands stay on and every loop repeats exactly.
+
+---
+
+## 7. The chicken dance: the 7th DOF (demo 3)
+
+**Show:** `ros2 launch muscleup final.launch.py case:=chicken view:=muscleup.rviz`
+(front view). Each 12.5 s loop: straight-arm hang → pull-up → flap both
+elbows out and in three times → lower.
+
+**Say:**
+
+* **Each arm has 7 joints.** With the hand held on the bar and the
+  shoulder held by the torso, the elbow can still swing around a circle
+  (the swivel circle). That's the redundant 7th DOF.
+* **We only change the joint goal.** The shoulder-roll goal in `q_goal`
+  swings 0.20 ↔ 1.2 rad. `q̇_goal` goes into the secondary through
+  `(I − J_t†J_t)`, so it moves only what the grip and the torso don't use.
+* **While it flaps, nothing else moves:** the hands move 0.1 mm and the
+  torso 6 mm. That's null-space motion.
+
+**Know** (while flapping):
+
+| | |
+|---|---|
+| shoulder-roll goal | 0.20 ↔ 1.2 rad |
+| hands / torso | 0.1 mm / 6 mm |
+| shoulder roll reached | 0.23–0.80 rad at the pull-up; 0.76–0.86 at `pose:=straight` |
+| variants (backup) | `sync:=false` (alternating), `pose:=straight` (flaps in the straight-arm hang) |
+
+**Likely questions:**
+
+* **"Why does the torso move at all (6 mm)?"**
+  **The damped inverse isn't an exact projector.** With γ > 0,
+  `I − J†J` lets a little of `q̇_goal` leak into the task directions; the
+  torso feedback pulls it back.
+
+* **"Why doesn't the shoulder roll reach 1.2?"**
+  **It's a goal, not a task:** it only gets what the null space allows.
+  The swing shrinks as the arm straightens: at `pose:=straight` the
+  shoulder roll barely moves (0.76–0.86), because at full extension the
+  7th DOF is gone.
+
+---
+
+## 8. Discussion
+
+Keep a slider window open. For anything else, have these ready (the full
+list is the archive in `commands.md`):
 
 | If they ask for | Command (add `view:=muscleup.rviz` for the front view) |
 |---|---|
 | lower or higher | slider, or `bottom:=-1.2 top:=0.6` |
-| side to side | *Pelvis sideways* slider (front view), or `sideways:=0.2` |
-| uneven bars, bigger gap | `case:=uneven dz:=0.35` |
+| bent arms at both ends | `bottom:=-0.73 top:=0.12` |
+| uneven bars, whole muscle-up | *Bar offset* slider, or `offset:=0.2` |
+| wider or narrower grip | *Hand spacing* slider, or `spacing:=0.7` |
+| side to side, bigger swing from the start | `case:=typewriter sideways:=0.2` |
+| the 7th DOF | `case:=chicken`, then `sync:=false`, then `pose:=straight` |
+| straight arms, scripted | `case:=extend_low target:=-1.5`, `case:=extend_high` |
+| uneven bars, one-bar-each case | `case:=uneven dz:=0.35` |
 | a different asymmetry | `case:=asym dz:=0.30 low:=-0.75` |
 | only prescribe height | `case:=reach dz:=0.10 mode:=height` |
 | no primary correction (all rows equal, like update 1) | `case:=extend_low priority:=false` |
 | no damping | `case:=extend_low damping:=false` |
-| the 7th DOF | `case:=chicken`, then `sync:=false`, then `pose:=straight` |
-| bent arms at both ends | `bottom:=-0.73 top:=0.12` |
-| uneven bars, whole muscle-up | *Bar offset* slider, or `offset:=0.2` |
-| wider or narrower grip | *Hand spacing* slider, or `spacing:=0.7` |
-
-**The chicken dance (7th DOF):** the shoulder-roll goal swings 0.20 ↔ 1.2
-rad. The hands move 0.1 mm and the torso 6 mm: nothing else moves, which
-is what null-space motion means. The swing shrinks as the arm
-straightens. At `pose:=straight` the shoulder roll barely moves
-(0.76–0.86 vs 0.23–0.80 at the top of the pull), because at full extension
-the 7th DOF is gone.
 
 **Other questions to be ready for:**
 

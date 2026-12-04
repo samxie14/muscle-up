@@ -49,37 +49,79 @@ colcon build --symlink-install
 source ~/robotws/install/setup.bash
 ```
 
-## 3. Run a case
+## 3. Run a demo
 
 **UBUNTU TERMINAL** (in each new terminal, first: `source ~/robotws/install/setup.bash`)
 
 Run one command. It loops until you press **Ctrl+C** (or close RViz); then
 run the next. The terminal prints each phase and when each arm reaches a
-limit.
+limit. There are three demos.
 
-The muscle-up. By default the arms are as straight as they can get
-while still in range: the hang is at −0.78 and the support at +0.19
-(elbows about 0.96 / 1.05 rad, torso within about 17 mm).
+### Demo 1: the muscle-up, with sliders
 
-A **slider window** opens with it: *Bottom* is the pelvis
-height in the hang, *Top* is the height in support, *Bar offset* splits the
-bar into two uneven bars (+: right bar higher, −: left bar higher; each bar
-moves half the offset, up to ±0.40), *Hand spacing* is the distance
-between the hands along the bar (0.25 to 0.85, default 0.44), *Pelvis
-sideways* moves the pelvis along the bar (world y: + robot's left, −
-robot's right, up to ±0.25; use the front view, `view:=muscleup.rviz`, to
-see it). Drag Bottom below
-−0.80 (too low: arms straight) and Top above +0.21 (too high: arms
-locked out) to test both limits in one motion. The window shows the
-commanded vs actual height and how far short the torso stops. Drag them
-back (or press Reset) and the motion recovers. The heights follow the
-sliders at 0.3 m/s, so dragging never makes the target jump.
 ```bash
 ros2 launch muscleup final.launch.py
 ```
-No window: `sliders:=false`.
 
-Straight arms at the bottom: bent hang → full extension → asked to go lower → back in range → pull-up:
+By default the arms are as straight as they can get while still in range:
+the hang is at −0.78 and the support at +0.19 (elbows about 0.96 / 1.05 rad,
+torso within about 17 mm).
+
+A **slider window** opens with four sliders:
+
+* *Bottom*: the pelvis height in the hang.
+* *Top*: the pelvis height in support.
+* *Bar offset*: splits the bar into two uneven bars (+: right bar higher,
+  −: left bar higher). Each bar moves half the offset, up to ±0.40.
+* *Hand spacing*: the distance between the hands along the bar (0.25 to
+  0.85, default 0.44).
+
+Drag Bottom below −0.80 (too low: arms straight) and Top above +0.21 (too
+high: arms locked out) to test both limits in one motion. The window shows
+the commanded and actual height, and how far short the torso stops. Drag them
+back (or press *Reset to the start*) and the motion recovers. The sliders
+move the target at 0.3 m/s, so dragging never makes it jump.
+
+### Demo 2: the typewriter (side to side in the pull-up)
+
+```bash
+ros2 launch muscleup final.launch.py case:=typewriter view:=muscleup.rviz
+```
+
+The robot hangs with straight arms, pulls up, moves side to side along the
+bar twice (left, right, left, right), comes back to the middle and lowers
+(13 s loop). Its own slider window has one slider, *Side-to-side
+amplitude*: how far each swing goes, from 0 (a plain pull-up, the start) to
+0.40 m. Left is the robot's left. The window shows the commanded and actual
+z and y, and turns red when the torso falls more than 3 cm short sideways
+or an elbow is straight. The front view (`view:=muscleup.rviz`) shows the
+sideways motion best.
+
+### Demo 3: the chicken dance (in the pull-up)
+
+```bash
+ros2 launch muscleup final.launch.py case:=chicken view:=muscleup.rviz
+```
+
+The robot hangs with straight arms, pulls up, flaps both elbows out and in
+three times (shoulder roll 0.20 ↔ 1.2 rad), then lowers (12.5 s loop).
+While it flaps, the hands and the body stay fixed: only each arm's 7th
+degree of freedom (the elbow's swivel circle) moves.
+
+## Archive
+
+Other cases and options. We don't expect to need them, but they still work.
+
+**Start the sliders somewhere else:**
+```bash
+ros2 launch muscleup final.launch.py bottom:=-0.9 top:=0.25 offset:=0.2 spacing:=0.6
+```
+```bash
+ros2 launch muscleup final.launch.py case:=typewriter sideways:=0.15 view:=muscleup.rviz
+```
+
+**Straight arms at the bottom**: bent hang → full extension → asked to go
+lower → back in range → pull-up (`target`: pelvis height):
 ```bash
 ros2 launch muscleup final.launch.py case:=extend_low
 ```
@@ -87,47 +129,45 @@ ros2 launch muscleup final.launch.py case:=extend_low
 ros2 launch muscleup final.launch.py case:=extend_low target:=-1.5
 ```
 
-Straight arms at the top: support → pushed up past lockout → back → lower:
+**Straight arms at the top**: support → pushed up past lockout → back → lower:
 ```bash
 ros2 launch muscleup final.launch.py case:=extend_high
 ```
-
-Two bars at different heights, one hand on each:
 ```bash
-ros2 launch muscleup final.launch.py case:=uneven view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=extend_high target:=0.5
 ```
+
+**Two bars at different heights**, one hand on each (`dz`: how much higher
+the right bar is):
 ```bash
 ros2 launch muscleup final.launch.py case:=uneven dz:=0.35 view:=muscleup.rviz
 ```
 
-Asymmetric grips: which arm runs out of reach first:
+**Asymmetric grips**: which arm runs out of reach first (`dz`, `low`):
 ```bash
 ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz
 ```
 
-How much of the torso to prescribe (same hard reach, one mode at a time):
+**How much of the torso to prescribe** (`mode`: full, pos, upright, height):
 ```bash
 ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=full view:=muscleup.rviz
-```
-```bash
-ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=upright view:=muscleup.rviz
 ```
 ```bash
 ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=height view:=muscleup.rviz
 ```
 
-Chicken dance (the arm's 7th DOF):
-```bash
-ros2 launch muscleup final.launch.py case:=chicken view:=muscleup.rviz
-```
+**Chicken dance variants** (`sync`: both elbows together or alternating;
+`pose`: where it flaps: hang, pull, support, straight; `out`: shoulder roll the elbows
+flap out to, rad, default 1.2):
 ```bash
 ros2 launch muscleup final.launch.py case:=chicken sync:=false view:=muscleup.rviz
 ```
 ```bash
-ros2 launch muscleup final.launch.py case:=chicken pose:=straight view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=chicken pose:=hang view:=muscleup.rviz
 ```
 
-Comparisons (no primary correction, all rows equal like update 1; no damping):
+**Comparisons**: no primary correction (all rows equal, like update 1), or
+no damping:
 ```bash
 ros2 launch muscleup final.launch.py case:=extend_low priority:=false
 ```
@@ -135,11 +175,19 @@ ros2 launch muscleup final.launch.py case:=extend_low priority:=false
 ros2 launch muscleup final.launch.py case:=extend_low damping:=false
 ```
 
-Options: `view:=muscleup.rviz` is the front view (default: side).
-`target` (extend_low/extend_high: pelvis height), `dz` (uneven/asym/reach: how much higher the right grip
-is), `low` (asym), `pose` (chicken: hang, pull, straight), `sync`, `out`
-(chicken), `bottom`, `top` (muscleup: hang / support pelvis height),
-`offset` (muscleup: right bar minus left bar height, ±0.40),
-`spacing` (muscleup: distance between the hands, 0.25 to 0.85),
-`sideways` (muscleup: pelvis y, + robot's left, ±0.25),
-`sliders` (muscleup: false = no window), `mode` (full, pos, upright, height), `priority`, `damping`.
+**All options**:
+
+| Option | Cases | Meaning |
+|---|---|---|
+| `case` | all | muscleup (default), typewriter, chicken, extend_low, extend_high, uneven, asym, reach |
+| `view` | all | `muscleup_side.rviz` (default, side view) or `muscleup.rviz` (front view) |
+| `bottom`, `top` | muscleup | hang / support pelvis height, rel. bar |
+| `offset` | muscleup | right bar minus left bar height, ±0.40 |
+| `spacing` | muscleup | distance between the hands, 0.25 to 0.85 |
+| `sideways` | typewriter | side-to-side amplitude, 0 to 0.40 |
+| `target` | extend_low, extend_high | pelvis height asked for |
+| `dz` | uneven, asym, reach | how much higher the right grip is |
+| `low` | asym | the pelvis height in the last phase |
+| `mode` | all | torso rows: full, pos, upright, height |
+| `pose`, `sync`, `out` | chicken | where it flaps (hang/pull/support/straight), together/alternating, shoulder roll out (rad) |
+| `priority`, `damping` | all | `false` turns off the primary correction / damping |

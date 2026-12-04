@@ -1,16 +1,16 @@
 '''node.py
 
-   runs any test case from scenarios.py live in rviz, slider window
-   sets the muscleup bottom and top heights, the bar offset, the hand
-   spacing and the pelvis sideways position
+   runs any test case from scenarios.py live in rviz, a slider window
+   opens for the cases that list sliders: muscleup (bottom and top
+   heights, bar offset, hand spacing) and typewriter (side-to-side
+   amplitude)
 
    world frame: x forward (the way the robot faces), y to the robot's
    left (along the bar), z up
 
    Node:        /muscleup
    Parameters:  case target dz low pose sync out bottom top offset spacing
-                sideways
-                mode priority damping sliders
+                sideways mode priority damping
    Publish:     /joint_states                   sensor_msgs/JointState
                 /pose                           geometry_msgs/PoseStamped
                 /twist                          geometry_msgs/TwistStamped
@@ -37,20 +37,19 @@ from utils.TransformHelpers     import *
 from muscleup.KinematicChain    import KinematicChain
 from muscleup.robot             import *
 from muscleup.ik                import G1, MODES
-from muscleup.scenarios         import FIELDS, OFFSET_MAX, SPACING_MIN, SPACING_MAX, SIDEWAYS_MAX
 from muscleup.scenarios         import reach_limits, make
 
 OPTIONS = ('target', 'dz', 'low', 'pose', 'sync', 'out', 'bottom', 'top', 'offset',
-           'spacing', 'sideways', 'mode', 'priority', 'damping', 'sliders')
+           'spacing', 'sideways', 'mode', 'priority', 'damping')
 
 IKOPTS  = ('mode', 'priority', 'damping')
 
 # slider rate limit, every slider, m/s
 RATE = 0.3
 
-# readout: sideways miss that counts as out of reach, m (the torso tracks
-# y exactly when in reach, so unlike z there is no damping lag to allow for)
-Y_MISS = 0.02
+# readout: sideways miss that counts as out of reach, m (in reach the
+# torso trails at most 21 mm while swinging, at amplitude 0.15)
+Y_MISS = 0.03
 
 def parse(given):
     # {'target': '-1.0', 'sync': 'false'} -> {'target': -1.0, 'sync': False}
@@ -103,19 +102,16 @@ class FinalNode(Node):
             f"{'priority' if self.g1.priority else 'EQUAL WEIGHTS'}; "
             f"damping {'on' if self.g1.damping else 'OFF'}; loop {self.sc.period:.1f} s")
 
-        # slider window, muscleup only
+        # slider window, for cases that list sliders
         self.win = None
-        if self.case == 'muscleup' and opts.get('sliders', True) is not False:
-            z = self.sc.P[:, 2]
-            self.hz  = [z[self.sc.bottom_knots[0]], z[self.sc.top_knots[0]],
-                        2 * self.sc.P[0, FIELDS.index('rz')],
-                        2 * (WIDTH + self.sc.P[0, FIELDS.index('ly')]),
-                        self.sc.P[0, FIELDS.index('y')]]
-            self.win = Sliders(*self.hz)
-            (lo, hi) = reach_limits(self.hz[3], self.hz[2])
-            self.get_logger().info(
-                f"Slider window: bottom out of reach below {lo:+.2f}, top above {hi:+.2f} "
-                f"(these move with the bar offset and hand spacing)")
+        if self.sc.sliders:
+            self.knobs = {k: start for (k, _, _, _, start) in self.sc.sliders}
+            self.win   = Sliders(self.sc.name, self.sc.sliders)
+            if 'bottom' in self.knobs:
+                (lo, hi) = reach_limits(self.knobs['spacing'], self.knobs['offset'])
+                self.get_logger().info(
+                    f"Slider window: bottom out of reach below {lo:+.2f}, top above {hi:+.2f} "
+                    f"(these move with the bar offset and hand spacing)")
 
         # publishers and tf broadcaster
         self.pubjoint  = self.create_publisher(JointState, '/joint_states', 10)
@@ -143,33 +139,35 @@ class FinalNode(Node):
         self.t   = self.t   + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
-        # slider heights rate limited into scenario
+        # sliders rate limited into the scenario
         if self.win is not None:
             if not self.win.ok:
                 self.get_logger().warn(f"No slider window: {self.win.error}")
                 self.win = None
             else:
-                step = [np.clip(want - h, -RATE * self.dt, RATE * self.dt) for (want, h)
-                        in zip((self.win.bottom, self.win.top, self.win.offset,
-                                self.win.spacing, self.win.sideways), self.hz)]
-                self.hz = [h + d for (h, d) in zip(self.hz, step)]
-                self.sc.heights(self.hz[0], self.hz[1])
-                self.sc.offset(self.hz[2], step[2] / self.dt)
-                self.sc.spacing(self.hz[3], step[3] / self.dt)
-                self.sc.shift(self.hz[4], step[4] / self.dt)
+                rates = {}
+                for k in self.knobs:
+                    d = np.clip(self.win.values[k] - self.knobs[k], -RATE * self.dt, RATE * self.dt)
+                    self.knobs[k] += d
+                    rates[k] = d / self.dt
+                self.sc.knob(self.knobs, rates)
 
         # ik step
         tg  = self.sc.target(self.t)
         out = self.g1.step(tg)
-        # slider readout, out of reach if an elbow is at the lockout or the
-        # target is past where the arms go straight, not just tracking error,
-        # the limits move with the bar offset and hand spacing
+
+        # slider readout, out of reach if an elbow is at the lockout, or the
+        # height command is past the reach limits (muscleup, they move with
+        # the bar offset and hand spacing), or the torso misses sideways by
+        # more than Y_MISS (typewriter), never just a height tracking error
         if self.win is not None:
+            out_of_reach = any('elbow' in n for n in out['locked'])
             cmd = tg['pd'][2] - PBAR[2]
-            (lo, hi) = reach_limits(self.hz[3], self.hz[2])
-            out_of_reach = (any('elbow' in n for n in out['locked'])
-                            or not (lo <= cmd <= hi)
-                            or abs(self.g1.pc[1] - tg['pd'][1]) > Y_MISS)
+            if 'bottom' in self.knobs:
+                (lo, hi) = reach_limits(self.knobs['spacing'], self.knobs['offset'])
+                out_of_reach = out_of_reach or not (lo <= cmd <= hi)
+            if 'sideways' in self.knobs:
+                out_of_reach = out_of_reach or abs(self.g1.pc[1] - tg['pd'][1]) > Y_MISS
             self.win.state = (cmd, self.g1.pc[2] - PBAR[2],
                               tg['pd'][1], self.g1.pc[1], out_of_reach)
 
@@ -204,18 +202,18 @@ class FinalNode(Node):
 #
 #   Slider Window
 #
-#   tk window with bottom and top pelvis height, bar offset, hand
-#   spacing and pelvis sideways sliders for muscleup, start values marked
-#   under each slider, runs in own thread, node reads the sliders and
-#   writes state (cmd z, actual z, cmd y, actual y, out of reach)
+#   tk window with the sliders a scenario lists (key, label, lo, hi,
+#   start), start values marked under each slider, runs in own thread,
+#   node reads values[key] and writes state (cmd z, actual z, cmd y,
+#   actual y, out of reach)
 #
 class Sliders():
-    def __init__(self, bottom, top, offset=0.0, spacing=2*WIDTH, sideways=0.0):
-        (self.bottom, self.top, self.offset) = (bottom, top, offset)
-        (self.spacing, self.sideways)        = (spacing, sideways)
-        self.default = (bottom, top, offset, spacing, sideways)
-        self.state              = None
-        self.ok = True
+    def __init__(self, title, specs):
+        self.title   = title
+        self.specs   = specs
+        self.values  = {k: start for (k, _, _, _, start) in specs}
+        self.state   = None
+        self.ok      = True
         threading.Thread(target=self.run, daemon=True).start()
 
     def run(self):
@@ -226,32 +224,21 @@ class Sliders():
             self.ok = False
             self.error = str(e)
             return
-        root.title('Muscle-up heights')
+        root.title(f'{self.title} sliders')
 
-        def slider(row, text, lo, hi, value, setter):
+        def slider(row, key, text, lo, hi, value):
             tk.Label(root, text=text, font=('Sans', 11, 'bold')).grid(
                 row=row, column=0, sticky='w', padx=10, pady=(10, 0))
             var = tk.DoubleVar(value=value)
             s = tk.Scale(root, from_=lo, to=hi, resolution=0.01, orient='horizontal',
-                         length=380, variable=var, command=lambda v: setter(float(v)))
+                         length=380, variable=var,
+                         command=lambda v: self.values.__setitem__(key, float(v)))
             s.grid(row=row + 1, column=0, padx=10, sticky='w')
             mark = tk.Canvas(root, height=16, highlightthickness=0)
             mark.grid(row=row + 2, column=0, padx=10, sticky='we')
-            return (var, s, mark, value)
+            return (key, var, s, mark, value)
 
-        sb = slider(0, 'Bottom (hang) pelvis z, m', -1.20, -0.50, self.bottom,
-                    lambda v: setattr(self, 'bottom', v))
-        st = slider(3, 'Top (support) pelvis z, m', -0.05,  0.60, self.top,
-                    lambda v: setattr(self, 'top', v))
-        so = slider(6, 'Bar offset, m (+ right bar higher, - left bar higher)',
-                    -OFFSET_MAX, OFFSET_MAX, self.offset,
-                    lambda v: setattr(self, 'offset', v))
-        sw = slider(9, 'Hand spacing on the bar, m', SPACING_MIN, SPACING_MAX, self.spacing,
-                    lambda v: setattr(self, 'spacing', v))
-        sy = slider(12, "Pelvis sideways y, m (+ robot's left, - robot's right)",
-                    -SIDEWAYS_MAX, SIDEWAYS_MAX, self.sideways,
-                    lambda v: setattr(self, 'sideways', v))
-        (vb, vt, vo, vw, vy) = (sb[0], st[0], so[0], sw[0], sy[0])
+        rows = [slider(3*i, *spec) for (i, spec) in enumerate(self.specs)]
 
         # start marker, triangle under the slider at its start value,
         # redrawn once the slider is laid out
@@ -261,35 +248,36 @@ class Sliders():
             mark.create_polygon(x - 6, 14, x + 6, 14, x, 3, fill='royalblue')
             mark.create_text(x + 9, 9, text=f'start {value:+.2f}', anchor='w',
                              fill='royalblue', font=('Sans', 9))
-        for (var, s, mark, value) in (sb, st, so, sw, sy):
+        for (key, var, s, mark, value) in rows:
             s.bind('<Configure>', lambda e, s=s, mark=mark, value=value: marker(s, mark, value))
 
         def reset():
-            (b, t, o, w, y) = self.default
-            vb.set(b); vt.set(t); vo.set(o); vw.set(w); vy.set(y)
-            (self.bottom, self.top, self.offset) = (b, t, o)
-            (self.spacing, self.sideways)        = (w, y)
-        tk.Button(root, text='Reset to the normal muscle-up', command=reset).grid(
-            row=15, column=0, pady=8)
+            for (key, var, s, mark, value) in rows:
+                var.set(value)
+                self.values[key] = value
+        n = 3 * len(rows)
+        tk.Button(root, text='Reset to the start', command=reset).grid(row=n, column=0, pady=8)
 
         status = tk.Label(root, text='', font=('Mono', 10), justify='left')
-        status.grid(row=16, column=0, sticky='w', padx=10, pady=(0, 10))
+        status.grid(row=n + 1, column=0, sticky='w', padx=10, pady=(0, 10))
 
         def poll():
             if self.state is not None:
                 (cmd, actual, cmdy, actualy, out) = self.state
                 (dz, dy) = (actual - cmd, actualy - cmdy)
+                side = 'sideways' in self.values           # typewriter shows y too
                 where = f"{100*abs(dz):.1f} cm {'above' if dz > 0 else 'below'}"
-                if abs(dy) > 0.005:
+                if side and abs(dy) > 0.005:
                     where += f" and {100*abs(dy):.1f} cm {'left' if dy > 0 else 'right'} of"
                 where += " the target"
                 if out:
                     (txt, color) = (f'OUT OF REACH: torso stops {where}', 'firebrick')
                 else:
                     (txt, color) = ('in reach', 'darkgreen')
-                status.config(text=f'commanded z {cmd:+.3f}   actual z {actual:+.3f}\n'
-                                   f'commanded y {cmdy:+.3f}   actual y {actualy:+.3f}\n' + txt,
-                              fg=color)
+                lines = f'commanded z {cmd:+.3f}   actual z {actual:+.3f}\n'
+                if side:
+                    lines += f'commanded y {cmdy:+.3f}   actual y {actualy:+.3f}\n'
+                status.config(text=lines + txt, fg=color)
             root.after(100, poll)
         poll()
         root.mainloop()
