@@ -97,14 +97,13 @@ class G1():
         lam = lam or self.lam
 
         # 1. grip
-        (rows, refs, errs) = ([], [], [])
+        (rows, refs) = ([], [])
         for s in SIDES:
             (p, R, Jh) = self.hand(s)
             e = np.concatenate((ep(tg['hand'][s], p), PERP @ cross(R @ GRIPAXIS[s], ny())))
             rows.append(np.vstack((Jh[0:3], PERP @ Jh[3:6])))
             refs.append(np.concatenate((tg['vhand'][s], np.zeros(2))) + lam * e)
-            errs.append(e)
-        (Jgrip, xrgrip, egrip) = (np.vstack(rows), np.concatenate(refs), np.concatenate(errs))
+        (Jgrip, xrgrip) = (np.vstack(rows), np.concatenate(refs))
 
         # 2. torso, prescribed components only, error capped
         e2 = np.concatenate((ep(tg['pd'], self.p), eR(tg['Rd'], self.R)))
@@ -148,7 +147,7 @@ class G1():
         if np.linalg.norm(w) > 1e-12:
             self.R = Rotn(w / np.linalg.norm(w), np.linalg.norm(w) * self.dt) @ self.R
         self.q = self.q + self.dt * qdot[6:]
-        return {'qdot': qdot, 'egrip': egrip, 'etorso': e2, 'locked': sorted(lock)}
+        return {'qdot': qdot, 'locked': sorted(lock)}
 
     def solve(self, J1, xr1, J2, xr2, xsec):
         if not self.priority:

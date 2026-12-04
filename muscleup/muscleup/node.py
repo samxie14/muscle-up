@@ -1,6 +1,7 @@
 '''node.py
 
-   runs any test case from scenarios.py live in rviz
+   runs any test case from scenarios.py live in rviz, slider window
+   sets the muscleup bottom and top heights
 
    Node:        /muscleup
    Parameters:  case target dz low pose sync out bottom top
@@ -14,6 +15,7 @@
 '''
 
 import rclpy
+import threading
 import numpy as np
 
 from math                       import pi
@@ -27,17 +29,43 @@ from std_msgs.msg               import Header, ColorRGBA
 from visualization_msgs.msg     import Marker, MarkerArray
 
 from utils.TransformHelpers     import *
+from muscleup.KinematicChain    import KinematicChain
 from muscleup.robot             import *
-from muscleup.ik                import MODES
-from muscleup.run               import parse, build, first_limit
-from muscleup.scenarios         import BOTTOM_REACH, TOP_REACH
-from muscleup.sliders           import Sliders
+from muscleup.ik                import G1, MODES
+from muscleup.scenarios         import BOTTOM_REACH, TOP_REACH, make
 
 OPTIONS = ('target', 'dz', 'low', 'pose', 'sync', 'out', 'bottom', 'top',
            'mode', 'priority', 'damping', 'sliders')
 
+IKOPTS  = ('mode', 'priority', 'damping')
+
 # slider height rate limit m/s
 RATE = 0.3
+
+def parse(given):
+    # {'target': '-1.0', 'sync': 'false'} -> {'target': -1.0, 'sync': False}
+    opts = {}
+    for (k, v) in given.items():
+        if v.lower() in ('true', 'on', 'yes'):     v = True
+        elif v.lower() in ('false', 'off', 'no'):  v = False
+        else:
+            try:               v = float(v)
+            except ValueError: pass
+        opts[k] = v
+    return opts
+
+def first_limit(locked, seen, straight, t):
+    # once per arm, first joint at limit (seen) and first elbow lockout (straight)
+    msgs = []
+    for s in SIDES:
+        hit = [n for n in locked if n in ARM[s]]
+        if hit and s not in seen:
+            seen[s] = (t, hit[0])
+            msgs.append(f"{s} arm: {', '.join(hit)} at its limit")
+        if f'{s}_elbow_joint' in locked and s not in straight:
+            straight[s] = t
+            msgs.append(f"{s} arm straight (elbow at the lockout): out of reach")
+    return msgs
 
 class FinalNode(Node):
     def __init__(self, name, future):
@@ -47,10 +75,17 @@ class FinalNode(Node):
         # case and options, '' is case default
         self.case = self.declare_parameter('case', 'muscleup').value
         given = {k: str(self.declare_parameter(k, '').value) for k in OPTIONS}
-        opts  = parse([f'{k}={v}' for (k, v) in given.items() if v != ''])
+        opts  = parse({k: v for (k, v) in given.items() if v != ''})
+
+        # hand chains from /robot_description, pelvis -> waist -> arm -> palm
+        chains = {s: KinematicChain(self, 'pelvis', PALM[s], CHAIN[s]) for s in SIDES}
 
         # scenario and ik, starts on bar
-        (self.sc, self.g1) = build(self.case, opts)
+        self.sc = make(self.case, **{k: v for (k, v) in opts.items() if k not in IKOPTS})
+        self.g1 = G1(chains, self.sc.target(0.0),
+                     mode=opts.get('mode', self.sc.mode),
+                     priority=opts.get('priority', True),
+                     damping=opts.get('damping', True))
         self.dt = self.g1.dt
         self.get_logger().info(f"Case '{self.case}': {self.sc.about}")
         self.get_logger().info(
@@ -137,6 +172,70 @@ class FinalNode(Node):
                                scale=Vector3(x=2*BAR_RADIUS, y=2*BAR_RADIUS, z=float(length)),
                                color=ColorRGBA(r=0.8, g=0.8, b=0.85, a=1.0)))
         self.pubmarker.publish(MarkerArray(markers=bars))
+
+#
+#   Slider Window
+#
+#   tk window with bottom and top pelvis height sliders for muscleup,
+#   runs in own thread, node reads bottom/top and writes cmd/actual
+#
+class Sliders():
+    def __init__(self, bottom, top, bottom_reach, top_reach):
+        (self.bottom, self.top) = (bottom, top)
+        self.default            = (bottom, top)
+        (self.breach, self.treach) = (bottom_reach, top_reach)
+        (self.cmd, self.actual) = (None, None)
+        self.ok = True
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+        except Exception as e:            # no tkinter or display
+            self.ok = False
+            self.error = str(e)
+            return
+        root.title('Muscle-up heights')
+
+        def slider(row, text, lo, hi, value, reach, side, setter):
+            tk.Label(root, text=text, font=('Sans', 11, 'bold')).grid(
+                row=row, column=0, sticky='w', padx=10, pady=(10, 0))
+            var = tk.DoubleVar(value=value)
+            s = tk.Scale(root, from_=lo, to=hi, resolution=0.01, orient='horizontal',
+                         length=380, variable=var, command=lambda v: setter(float(v)))
+            s.grid(row=row + 1, column=0, padx=10)
+            tk.Label(root, text=f'arms straight at z ≈ {reach:+.2f}  '
+                                f'({side} that is out of reach)', fg='gray30').grid(
+                row=row + 2, column=0, sticky='w', padx=10)
+            return var
+
+        vb = slider(0, 'Bottom (hang) pelvis z, m', -1.20, -0.50, self.bottom,
+                    self.breach, 'below', lambda v: setattr(self, 'bottom', v))
+        vt = slider(3, 'Top (support) pelvis z, m', -0.05,  0.60, self.top,
+                    self.treach, 'above', lambda v: setattr(self, 'top', v))
+
+        def reset():
+            (b, t) = self.default
+            vb.set(b); vt.set(t)
+            (self.bottom, self.top) = (b, t)
+        tk.Button(root, text='Reset to the normal muscle-up', command=reset).grid(
+            row=6, column=0, pady=8)
+
+        status = tk.Label(root, text='', font=('Mono', 10), justify='left')
+        status.grid(row=7, column=0, sticky='w', padx=10, pady=(0, 10))
+
+        def poll():
+            if self.cmd is not None:
+                short = self.cmd - self.actual
+                txt = (f'commanded z {self.cmd:+.3f}   actual z {self.actual:+.3f}\n'
+                       + (f'OUT OF REACH: torso stops {100*abs(short):.1f} cm '
+                          + ('above' if short < 0 else 'below') + ' the target'
+                          if abs(short) > 0.01 else 'in reach'))
+                status.config(text=txt, fg='firebrick' if abs(short) > 0.01 else 'darkgreen')
+            root.after(100, poll)
+        poll()
+        root.mainloop()
 
 #
 #  Main Code

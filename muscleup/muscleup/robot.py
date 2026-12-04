@@ -1,15 +1,12 @@
 '''robot.py
 
-   g1 model: joints, limits, bar and grip, posture, hand chains
-   no ros here so run.py and node.py share it
+   g1 model: joints, limits, bar and grip, posture
 
 '''
 
-import os
 import numpy as np
 
 from utils.TransformHelpers     import *
-from muscleup                   import KinematicChain as KC
 
 #
 #   Joints
@@ -62,8 +59,7 @@ for (s, m) in (('left', 1), ('right', -1)):
 
 # elbow 0 is bent 90 deg, straight at 1.45 (singular)
 # lock at 1.30 so elbow can still bend back
-ELBOW_STRAIGHT = 1.45
-ELBOW_LOCK     = 1.30
+ELBOW_LOCK = 1.30
 for s in SIDES:
     LIMITS[f'{s}_elbow_joint'] = (LIMITS[f'{s}_elbow_joint'][0], ELBOW_LOCK)
 
@@ -120,45 +116,3 @@ def posture(hip, knee, roll_left=TUCK, roll_right=TUCK):
     qnom[J['left_shoulder_roll_joint']]  =  roll_left
     qnom[J['right_shoulder_roll_joint']] = -roll_right
     return qnom
-
-#
-#   Kinematic Chains
-#
-def urdf_text():
-    # installed package first, else source tree
-    paths = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          'urdf', 'g1_29dof_hands.urdf')]
-    try:
-        from ament_index_python.packages import get_package_share_directory
-        paths.insert(0, os.path.join(get_package_share_directory('muscleup'),
-                                     'urdf', 'g1_29dof_hands.urdf'))
-    except Exception:
-        pass
-    for path in paths:
-        if os.path.exists(path):
-            return open(path).read()
-    raise FileNotFoundError('g1_29dof_hands.urdf not found in ' + str(paths))
-
-class _Quiet():
-    # stand in for ros node
-    def get_logger(self):   return self
-    def info(self, *args):  pass
-    def error(self, msg):   raise Exception(msg)
-
-class Chain(KC.KinematicChain):
-    # hw5 chain built from urdf text instead of topic
-    def __init__(self, html, base, tip, names):
-        self.node  = _Quiet()
-        self.chain = KC.parse_HTML(self.node, html, base, tip)
-        self.steps = len(self.chain)
-        self.dofs  = 0
-        for step in self.chain:
-            step.dof   = None if step.type == KC.JointType.FIXED else self.dofs
-            self.dofs += step.type != KC.JointType.FIXED
-        found = [s.name for s in self.chain if s.type != KC.JointType.FIXED]
-        if found != list(names):
-            raise Exception(f'chain to {tip}: joints {found}, expected {names}')
-
-def load_chains():
-    html = urdf_text()
-    return {s: Chain(html, 'pelvis', PALM[s], CHAIN[s]) for s in SIDES}

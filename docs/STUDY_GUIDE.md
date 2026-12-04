@@ -9,8 +9,8 @@ part of it on the spot.
   came from `archive/report/check2.py`.)
 * **Part II (sections 22–33)** is the final version in `muscleup/`: what
   was wrong with update 2's muscle-up, what changed, every test case, and
-  prepared answers to the instructor's questions. Its numbers come from
-  `python3 -m muscleup.run ...` (bottom of `commands.md`).
+  prepared answers to the instructor's questions. Its numbers were measured
+  offline (the offline checker `run.py`, removed from the package for the final; it is in git history at commit 4ee509d).
 
 **Contents**
 
@@ -1363,8 +1363,7 @@ grip-before-torso priority, the keyframe splines, the 100 Hz node.
 ## 23. How to run it
 
 Everything is in [`commands.md`](commands.md): one `ros2 launch` per case
-(`case:=extend_low`, `case:=asym`, ...), and at the bottom the offline
-version that prints numbers (`python3 -m muscleup.run CASE`).
+(`case:=extend_low`, `case:=asym`, ...).
 
 The offline check prints, for one loop of the case:
 
@@ -1592,7 +1591,7 @@ grip and lowering the torso both make that arm's needed reach longer.
 
 `case:=reach`: the right grip rises while the pelvis is commanded to stay
 low and centered. Compare the modes
-(`python3 -m muscleup.run compare reach dz=0.10`):
+(`case:=reach dz:=0.10`, offline):
 
 | Mode | Prescribed | Torso error | What the free components did |
 |---|---|---|---|
@@ -1775,7 +1774,7 @@ speed.
 | Symbol | Value | Meaning | Code |
 |---|---|---|---|
 | `ELBOW_LOCK` | 1.30 rad | the IK's elbow limit | `robot.py` |
-| `ELBOW_STRAIGHT` | 1.45 rad | elbow at full reach (singular) | `robot.py` |
+| (straight) | 1.45 rad | elbow at full reach (singular) | comment in `robot.py` |
 | `ELBOW_BENT` | 0 rad | elbow joint center | `robot.py` |
 | `TUCK` | 0.20 rad | shoulder-roll joint center (elbows in) | `robot.py` |
 | `WRIST_ROLL`, `WRIST_PITCH` | ±1.2, −0.45 rad | wrist joint centers | `robot.py` |

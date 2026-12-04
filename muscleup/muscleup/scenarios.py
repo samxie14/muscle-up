@@ -103,7 +103,7 @@ def bars(f):
 #
 #   Test Cases
 #
-# elbow lockout heights, measured with run.py
+# elbow lockout heights, measured offline
 BOTTOM_REACH = -0.80
 TOP_REACH    =  0.21
 

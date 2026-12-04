@@ -4,8 +4,7 @@ The demo in order: what to show, what to say, and what the instructor is
 likely to ask, with answers. Lead with the **bold sentence** of each
 answer, then back it with the number.
 
-Numbers come from `python3 -m muscleup.run ...` (see
-[`commands.md`](commands.md), section 4). More detail on any point is in
+Numbers were measured offline (the offline checker `run.py`, removed from the package for the final; it is in git history at commit 4ee509d). More detail on any point is in
 [`STUDY_GUIDE.md`](STUDY_GUIDE.md) Part II.
 
 ## Before you start
@@ -374,7 +373,7 @@ The case, in order:
 
 * **"How much of the torso should you prescribe for asymmetric grips?"**
   **Height, lean and yaw; leave the sideways shift and roll free.** From
-  `python3 -m muscleup.run compare reach dz=0.10`:
+  `case:=reach dz:=0.10` in each mode:
 
   | Mode | Prescribed | Torso error | Free components did |
   |---|---|---|---|
@@ -444,7 +443,7 @@ the 7th DOF is gone.
 * **"How do you know it's not oscillating or jumping?"**
   **We measure it offline for every case:** biggest one-step joint jump,
   velocity reversals, limit overshoot, and whether the next loop repeats
-  exactly (`python3 -m muscleup.run CASE`).
+  exactly.
 
 * **"Why does the speed cap exist?"**
   **Near a singularity the torso task can ask for a big step; at 10 ms that

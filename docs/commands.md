@@ -161,31 +161,3 @@ twist: angle), `dz` (uneven/asym/reach: how much higher the right grip
 is), `low` (asym), `pose` (chicken: hang, pull, straight), `sync`, `out`
 (chicken), `bottom`, `top` (muscleup: hang / support pelvis height),
 `sliders` (muscleup: false = no window), `mode` (full, pos, upright, height), `priority`, `damping`.
-
----
-
-## 4. Printed numbers (only if you need them)
-
-These run the same cases without RViz and print a short check: hands on
-the bar, joint speed / jumps / oscillation, limits, which arm runs out of
-reach first, and how fast it recovers.
-
-**UBUNTU TERMINAL** (or `multipass shell jazzy` from the MAC TERMINAL)
-```bash
-source ~/robotws/install/setup.bash
-cd ~/robotws/src/muscleup
-python3 -m muscleup.run list
-python3 -m muscleup.run muscleup
-python3 -m muscleup.run muscleup bottom=-0.82 top=0.24
-python3 -m muscleup.run muscleup bottom=-1.2 top=0.6
-python3 -m muscleup.run extend_low
-python3 -m muscleup.run extend_high
-python3 -m muscleup.run side
-python3 -m muscleup.run asym
-python3 -m muscleup.run chicken
-python3 -m muscleup.run extend_low priority=false
-python3 -m muscleup.run extend_low damping=false
-python3 -m muscleup.run compare reach dz=0.10
-python3 -m muscleup.run compare reach dz=0.25
-```
-Any case and option from section 3 works here as `name=value`.
