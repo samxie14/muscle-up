@@ -4,8 +4,14 @@ The demo in order: what to show, what to say, and what the instructor is
 likely to ask, with answers. Lead with the **bold sentence** of each
 answer, then back it with the number.
 
-Numbers were measured offline by running the same IK and scenarios
-without ROS, one loop per case. More detail on any point is in
+**Where the numbers come from.** Values like γ, λ, `emax` or the slider
+ranges are **set in the code**. Every other number was **measured offline**
+by a test script (written by Claude, not part of the package or the repo)
+that runs the package's own IK, scenarios and node loop without ROS, one or
+more loops per case. A few are worked out by hand from other numbers; those
+are marked *(hand calc)*. The class didn't ask for these exact metrics:
+Set 7 judged runs from joint position/velocity plots (spikes, oscillation,
+lag), and ours are numeric versions of the same things (study guide §18.1). More detail on any point is in
 [`STUDY_GUIDE.md`](STUDY_GUIDE.md): the IK and the caps in Part I
 (§10–§12, §17), the cases in Part II, the slider window in §34. Symbols
 follow the lecture notes: `q_c`, `ẋ_r = ẋ_d + λe`, `J_p`/`J_t`, `q̇_s`,
@@ -94,7 +100,7 @@ full loop play (13 s).
   pelvis waypoints so the center of mass stays over or under the bar.** The
   hands can roll on the bar, so they can't hold a body whose center of mass
   is in front of or behind it. Update 2's waypoints put it 19 cm behind
-  (about 67 N·m against wrists rated for 5 N·m). The retuned x values keep
+  (about 67 N·m *(hand calc)* against wrists rated for 5 N·m). The retuned x values keep
   it within about 2.4 cm of the bar's vertical plane.
 
 * **"How did you choose the waypoints?"**
@@ -201,11 +207,12 @@ swivel and roll about the bar).
 
 * **"Why damping, and why those values?"**
   **Near a singularity the plain pseudo-inverse asks for huge joint
-  speeds; damping caps the gain at 1/(2γ).** γ_t = 0.05 on task t, the
+  speeds; damping caps the gain at 1/(2γ) *(hand calc)*.** γ_t = 0.05 on task t, the
   value from Set 7 3(b): that's where the straight-arm singularity is.
   γ_p = 0.02 on the grip: its Jacobian is never singular (the pelvis
   columns can always move the hands), so it can be nearly exact. Without
-  damping, the joints chatter at straight arms (401 velocity reversals).
+  damping, the joints chatter at straight arms (2138 velocity reversals in
+  one loop).
 
 * **"Did you use a weighted inverse?"**
   **No. Only the lecture's damped inverse.** The one job a weight would do
@@ -232,29 +239,82 @@ swivel and roll about the bar).
 
 ---
 
+## 2a. Singularities: how we handle them
+
+Say this before the slider demos: parts 3–5 are the singularities, live.
+
+**Where:** an arm is singular when it's straight. The hang and support use
+nearly straight arms on purpose, and the sliders ask for more than straight
+arms can give.
+
+**What we want at a singularity:** hands stay on, torso stops at the edge
+of reach, no oscillation, and the arm bends again when the target comes
+back.
+
+**Seven pieces** (detail and numbers: study guide §17.0):
+
+| Piece | From class? | Why (for ours) | Without it (measured) |
+|---|---|---|---|
+| **Damped inverse**, γ_t = 0.05 | **Yes**, GI §1.5 / Set 7 3(b) | — | 2138 velocity reversals per loop at straight arms |
+| **Elbow-bend goal** in the null space | **Yes**, Set 7 3(c) | — | (with the lock also off) the elbow stays straight or bent backwards and never bends again |
+| **Primary correction** (grip first) | **Yes**, GI §3 | — | hands 53 mm off the bar (145 mm with every slider at its limit) |
+| **Elbow lock at 1.30** (a limit row in the primary) | Ours, from Set 7 2(b)'s extra row | the URDF allows 2.09 (bent backwards); at exactly straight (1.45) the elbow barely responds, so stop just short, at 99.7 % of the reach *(hand calc)* | with the bend goal on, the elbow reaches 1.42 and still recovers: it's a safety margin |
+| **Torso error cap** `emax = 0.10` | Ours | for an unreachable target `λe` grows without bound; cap it at `λ·emax = 2 m/s` *(hand calc)* | pelvis held 0.40 m sideways: about 4100 reversals per loop |
+| **Speed cap** `vmax = 2.5` | Ours | `q + dt·q̇` is a linearization: keep each step small | big slider drag: 8.9 rad/s, hands 1.8 mm |
+| **Slider rate limit** 0.3 m/s | Ours | a slider can jump 0.5 m: a step in the grip target | all sliders jumped at once: hands 58 cm off, 223 rad/s |
+
+**Say:** *"Three pieces are straight from class: the damped inverse, the
+bent-elbow secondary task from Set 7, and the primary/secondary structure
+that keeps the hands on. The class never had a target that stays out of
+reach, so we added four safety limits: an elbow lock just short of
+straight, a cap on the torso error, a cap on joint speed, and a rate limit
+on the sliders. Each one fixes a failure we measured with it removed."*
+
+---
+
 ## 3. Slider demo: too low, then recover
 
 This is the case the instructor emphasized. Take your time here.
 
 **Show:** the slider window from the muscle-up launch.
 
-1. **Start bent:** drag *Bottom* up to about −0.65 and let the robot reach
+1. **Start bent:** drag *bottom* up to about −0.65 and let the robot reach
    the hang. The elbows are clearly bent.
-2. **Lower through straight arms:** drag *Bottom* slowly down past −0.80
+2. **Lower through straight arms:** drag *bottom* slowly down past −0.80
    to about −1.0. The target follows the slider at 0.3 m/s, so it never
    jumps.
 3. **Pause** there through a hang.
-4. **Bring it back:** drag to −0.78 (or press Reset).
+4. **Bring it back:** drag to −0.78 (or press *reset to start*).
 
 If the timing is awkward (the hang comes once per 13 s loop), use the
 scripted version: `case:=extend_low` does bent hang → full extension →
 commanded 17 cm past reach → hold → back → a normal pull-up.
 
+**How the sliders work** (say it once, here; detail in study guide §34.1):
+
+* **Each case lists its sliders** as `(key, label, lo, hi, start)`; the
+  window (`Sliders` in `node.py`, Tk in its own thread) makes one slider
+  per entry. Moving a slider only writes one number.
+* **Every 10 ms the node moves its copy toward the slider at most
+  0.3 m/s** and passes it, with its rate, to the scenario
+  (`sc.knob`), which **rewrites the keyframes**: *bottom* / *top* set the
+  pelvis z of the hang and support keyframes, *bar offset* moves the
+  left grip down and the right grip up by half the offset each, *Hand
+  spacing* moves both grips out along the bar, and the typewriter's
+  amplitude scales the sideways swing. The slider's speed is fed forward
+  into `ẋ_d`, so a moving bar is tracked, not trailed.
+* **The IK never knows about the sliders.** It just gets the next target.
+  Out of reach is handled exactly as in every other case (section 2a).
+* **The readout** is computed by the node every tick: red if an elbow is
+  on its 1.30 lock or the height is past the reach limits (which move with
+  the offset and spacing); in the typewriter, also if the torso is more
+  than 3 cm off sideways.
+
 **Say / point at:**
 
 * **Requested vs achieved:** the window shows commanded z going down while
-  actual z stops at about −0.78 to −0.80, and the red "OUT OF REACH: torso
-  stops X cm above the target".
+  actual z stops at about −0.78 to −0.80, and the red "out of reach: torso
+  X cm above target".
 * **Why the normal muscle-up stays green:** near the bottom the torso lags
   up to 1.7 cm (damping near straight arms), but no elbow reaches the
   lockout, so it is still in reach. The readout goes red only when the arm is
@@ -301,8 +361,9 @@ hands 0.9 mm.
 
 * **"Why does the elbow stop at 1.30 if straight is 1.45?"**
   **At exactly straight the elbow has no effect on the reach, so an elbow
-  stopped there would never bend again.** 1.30 is still 99.7 % of the full
-  reach. The URDF allows 2.09, which would bend the arm backwards.
+  stopped there would never bend again** (with the lock and the bend goal
+  both removed, it stays at 1.45 for the rest of the run). 1.30 is still
+  99.7 % of the full reach *(hand calc)*. The URDF allows 2.09, which would bend the arm backwards.
 
 * **"Why does it recover cleanly?"**
   **Three things:** the elbow limit short of the singularity, a bent-elbow
@@ -323,12 +384,12 @@ hands 0.9 mm.
   during the normal muscle-up.**
   * **Error cap, `emax = 0.10`.** Before building the torso reference,
     the torso position error and rotation error are each scaled down to
-    length 0.10 if longer. So the feedback `λe` is at most 2 m/s, however
-    far the target is. *Why:* λe grows without bound for an impossible
-    target, and the joints oscillate (226 velocity reversals with the
-    pelvis held 0.40 m sideways, our former `side` case, without it). *Why 0.10:* we swept it. 0.15 and up oscillate (225+
-    reversals); smaller values make the torso stop further short (253 mm
-    at 0.02 vs 158 mm). 0.10 is the largest that doesn't oscillate. The
+    length 0.10 if longer. So the feedback `λe` is at most 2 m/s *(hand
+    calc: 20 × 0.10)*, however far the target is. *Why:* λe grows without bound for an impossible
+    target, and the joints oscillate (about 4100 velocity reversals per
+    loop with the pelvis held 0.40 m sideways, without it). *Why 0.10:* we
+    swept it. 0.15 and up oscillate (about 4100 reversals); smaller values
+    make the torso stop further short (250 mm at 0.02 vs 158 mm). 0.10 is the largest that doesn't oscillate. The
     normal muscle-up's error is 17 mm, so it never acts there.
   * **Speed cap, `vmax = 2.5`.** After the secondary solve, if any joint,
     the pelvis linear speed or the pelvis angular speed in `q̇_s` is over
@@ -340,8 +401,9 @@ hands 0.9 mm.
     it, 2.5 rad/s and 0.9 mm with it). *Why 2.5:* the normal muscle-up's
     own peak is 2.30, so 2.5 never touches it. 1.5 would make the normal
     motion lag 48 mm; 1.0, 208 mm.
-  * **Both off:** a −1.5 target gives 66 rad/s, 304 reversals, and the
-    hands 66 mm off the bar.
+  * **Both off:** a −3.0 target throws the hands 1.3 m off the bar at
+    239 rad/s (6159 reversals). With either one on, it behaves: they back
+    each other up.
 
 * **"Why not just more damping instead of a speed cap?"**
   **Damping acts on every motion, all the time; the cap only acts when
@@ -352,16 +414,16 @@ hands 0.9 mm.
 * **"What would happen with no damping / no primary correction?"**
   **We tested both, then took the switches out of the final code.**
   Without damping (γ ≈ 0) the hands stayed on but the joints chattered at
-  the straight-arm singularity (401 velocity reversals in `extend_low`)
-  and the next loop didn't repeat. Without the primary correction the
+  the straight-arm singularity (2138 velocity reversals in one loop of
+  `extend_low`). Without the primary correction the
   hands came 53 mm off the bar.
 
 ---
 
 ## 4. Slider demo: too high, then recover
 
-**Show:** drag *Top* up past +0.21 to about +0.35, hold through a support
-phase, drag back to +0.19 (or Reset). Scripted backup:
+**Show:** drag *top* up past +0.21 to about +0.35, hold through a support
+phase, drag back to +0.19 (or *reset to start*). Scripted backup:
 `case:=extend_high` (support, then the pelvis is pushed to +0.40, held,
 brought back).
 
@@ -414,12 +476,12 @@ and relaunch with `ros2 launch muscleup final.launch.py view:=muscleup.rviz`.
 1. **Bar offset:** drag it to +0.20 and let a loop play, then to +0.40.
    The readout goes red at the hang and at the top. Drag back to 0.
 2. **Hand spacing:** drag it to 0.70, then 0.85, and watch the hang get
-   shallower. Press *Reset to the start*.
+   shallower. Press *reset to start*.
 
 **Say:**
 
 * **Directions** (front view): y is along the bar, + the robot's left;
-  z is up. *Bar offset* + means the right bar is higher, − the left. Each
+  z is up. *bar offset* + means the right bar is higher, − the left. Each
   bar moves half the offset, up to ±0.40, and the hands follow the bars at
   0.3 m/s.
 * **Two grips, one torso:** each hand has its own target, and its 5 rows
@@ -484,19 +546,62 @@ and relaunch with `ros2 launch muscleup final.launch.py view:=muscleup.rviz`.
 
 ---
 
+## 5a. Every slider at its limit at once
+
+**Show** (if there's time, or if asked "what if you push everything?"): in
+the muscle-up window drag *bottom* to −1.20, *top* to +0.60, *bar offset*
+to +0.40 and *hand spacing* to 0.85, all together. Let two loops play. Then
+press *reset to start*.
+
+**Say:**
+
+* **This asks for every singularity at once:** both arms straight at the
+  hang, both locked out at the top, one arm out of reach at the bottom
+  (higher bar) and the other at the top (lower bar), and a wide grip that
+  shortens the reach everywhere.
+* **Each tick the same chain handles it:** the targets move toward the
+  sliders at 0.3 m/s → the torso error is capped → the damped solve gives
+  up the unreachable torso direction → the speed cap scales the step →
+  the primary correction holds the hands → the elbows stop at 1.30 → the
+  bend goal brings them back once the target returns. The readout is red
+  while an elbow is locked or the height is past the reach limits.
+* **What you see:** the robot keeps doing a muscle-up as far as its arms
+  allow, the hands stay on the bars, the terminal prints "arm straight
+  (elbow at the lockout): out of reach", and after Reset it's the normal
+  muscle-up again.
+
+**Know** (test script, 26 s at the extremes):
+
+| | |
+|---|---|
+| hands | ≤ 1.4 mm |
+| joints | ≤ 2.96 rad/s, 16 velocity reversals in the whole run |
+| at a limit | only the elbows, about 9 s each at 1.30 |
+| torso | up to 0.8 m from the target (the target is that far out of reach) |
+| after Reset | the last loop repeats the one before exactly |
+| one piece removed | rate limit: hands 58 cm off, 223 rad/s · primary correction: 145 mm · both caps: 11.7 rad/s · damping: 10492 reversals |
+
+**Likely question: "Is there anything the sliders can't do?"**
+**Yes: a grip wider than about 0.90 m.** Then the arms can't reach both
+grip spots at all, which breaks the grip itself, the primary task that
+never gives, so nothing lower can absorb it. That's why the spacing slider
+stops at 0.85.
+
+---
+
 ## 6. The typewriter: side to side in the pull-up (demo 2)
 
 **Show:** `ros2 launch muscleup final.launch.py case:=typewriter view:=muscleup.rviz`
 (front view). Each 13 s loop: straight-arm hang → pull-up → side to side
 twice (left, right, left, right) → middle → lower. Its own window has one
-slider, *Side-to-side amplitude*, starting at 0.
+slider, *side to side*, starting at 0.
 
 1. **Amplitude 0:** let one loop play. It's a plain pull-up and lower.
 2. **Small:** drag to 0.10. Each swing now goes 10 cm toward each hand.
    Green.
 3. **To the limit:** drag to 0.20, then 0.40. Red at each side from about
    0.20.
-4. **Back:** drag to 0 or press *Reset to the start*.
+4. **Back:** drag to 0 or press *reset to start*.
 
 **Say:**
 
@@ -599,8 +704,8 @@ list is the archive in `commands.md`):
 |---|---|
 | lower or higher | slider, or `bottom:=-1.2 top:=0.6` |
 | bent arms at both ends | `bottom:=-0.73 top:=0.12` |
-| uneven bars, whole muscle-up | *Bar offset* slider, or `offset:=0.2` |
-| wider or narrower grip | *Hand spacing* slider, or `spacing:=0.7` |
+| uneven bars, whole muscle-up | *bar offset* slider, or `offset:=0.2` |
+| wider or narrower grip | *hand spacing* slider, or `spacing:=0.7` |
 | side to side, bigger swing from the start | `case:=typewriter sideways:=0.2` |
 | the 7th DOF | `case:=chicken` |
 | straight arms, scripted | `case:=extend_low target:=-1.5`, `case:=extend_high` |
@@ -608,6 +713,24 @@ list is the archive in `commands.md`):
 | a different asymmetry | `case:=asym dz:=0.30 low:=-0.75` |
 
 **Other questions to be ready for:**
+
+* **"Why do you have your own RViz config? The homework used `utils`."**
+  **The class's configs weren't set up for our bars or a hanging
+  full-size robot, and the class says to save your own.** ROS Runtime
+  Tips §2.3: set RViz up as you like, save the `.rviz` file into your
+  package's `rviz` sub-folder, and `colcon build --symlink-install`. Ours
+  adds a MarkerArray display for the bars and side/front cameras;
+  `setup.py` installs the folder and the launch file loads it with the
+  same `-d` argument the homework uses (study guide §16.1).
+
+* **"How did you measure all these numbers?"**
+  **Offline, with a test script that runs our own IK and scenarios without
+  ROS and records every tick.** The class judged runs from joint position
+  and velocity plots (Set 7: spikes, oscillation, lag); ours are the same
+  checks as numbers: fastest joint, velocity reversals, torso error, plus
+  the hand error and joint limits our task adds. On the VM the same thing
+  can be shown with `ros2 bag record /joint_states` and
+  `ros2 run utils plotdata`.
 
 * **"What would you do next?"**
   **Dynamics:** check joint torques and keep the center of mass over the

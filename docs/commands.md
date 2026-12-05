@@ -69,17 +69,17 @@ torso within about 17 mm).
 
 A **slider window** opens with four sliders:
 
-* *Bottom*: the pelvis height in the hang.
-* *Top*: the pelvis height in support.
-* *Bar offset*: splits the bar into two uneven bars (+: right bar higher,
+* *bottom*: the pelvis height in the hang.
+* *top*: the pelvis height in support.
+* *bar offset*: splits the bar into two uneven bars (+: right bar higher,
   −: left bar higher). Each bar moves half the offset, up to ±0.40.
-* *Hand spacing*: the distance between the hands along the bar (0.25 to
+* *hand spacing*: the distance between the hands along the bar (0.25 to
   0.85, default 0.44).
 
 Drag Bottom below −0.80 (too low: arms straight) and Top above +0.21 (too
 high: arms locked out) to test both limits in one motion. The window shows
 the commanded and actual height, and how far short the torso stops. Drag them
-back (or press *Reset to the start*) and the motion recovers. The sliders
+back (or press *reset to start*) and the motion recovers. The sliders
 move the target at 0.3 m/s, so dragging never makes it jump.
 
 ### Demo 2: the typewriter (side to side in the pull-up)
@@ -90,7 +90,7 @@ ros2 launch muscleup final.launch.py case:=typewriter view:=muscleup.rviz
 
 The robot hangs with straight arms, pulls up, moves side to side along the
 bar twice (left, right, left, right), comes back to the middle and lowers
-(13 s loop). Its own slider window has one slider, *Side-to-side
+(13 s loop). Its own slider window has one slider, *side-to-side
 amplitude*: how far each swing goes, from 0 (a plain pull-up, the start) to
 0.40 m. Left is the robot's left. The window shows the commanded and actual
 z and y, and turns red when the torso falls more than 3 cm short sideways

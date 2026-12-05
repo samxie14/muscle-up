@@ -237,7 +237,7 @@ class Sliders():
                 var.set(value)
                 self.values[key] = value
         n = 3 * len(rows)
-        tk.Button(root, text='Reset to the start', command=reset).grid(row=n, column=0, pady=8)
+        tk.Button(root, text='reset to start', command=reset).grid(row=n, column=0, pady=8)
 
         status = tk.Label(root, text='', font=('Mono', 10), justify='left')
         status.grid(row=n + 1, column=0, sticky='w', padx=10, pady=(0, 10))
@@ -249,15 +249,14 @@ class Sliders():
                 side = 'sideways' in self.values           # typewriter shows y too
                 where = f"{100*abs(dz):.1f} cm {'above' if dz > 0 else 'below'}"
                 if side and abs(dy) > 0.005:
-                    where += f" and {100*abs(dy):.1f} cm {'left' if dy > 0 else 'right'} of"
-                where += " the target"
+                    where += f", {100*abs(dy):.1f} cm {'left' if dy > 0 else 'right'} of"
                 if out:
-                    (txt, color) = (f'OUT OF REACH: torso stops {where}', 'firebrick')
+                    (txt, color) = (f'out of reach: torso {where} target', 'firebrick')
                 else:
                     (txt, color) = ('in reach', 'darkgreen')
-                lines = f'commanded z {cmd:+.3f}   actual z {actual:+.3f}\n'
+                lines = f'z: cmd {cmd:+.3f}, actual {actual:+.3f}\n'
                 if side:
-                    lines += f'commanded y {cmdy:+.3f}   actual y {actualy:+.3f}\n'
+                    lines += f'y: cmd {cmdy:+.3f}, actual {actualy:+.3f}\n'
                 status.config(text=lines + txt, fg=color)
             root.after(100, poll)
         poll()

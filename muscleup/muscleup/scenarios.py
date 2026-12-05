@@ -188,11 +188,10 @@ def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, spacing=2*WIDTH, **kw):
     sc.heights(bottom, top)
     sc.offset(offset)
     sc.spacing(spacing)
-    sc.sliders = [('bottom',  'Bottom (hang) pelvis z, m',          -1.20, -0.50, bottom),
-                  ('top',     'Top (support) pelvis z, m',          -0.05,  0.60, top),
-                  ('offset',  'Bar offset, m (+ right bar higher, - left bar higher)',
-                                                                   -OFFSET_MAX, OFFSET_MAX, offset),
-                  ('spacing', 'Hand spacing on the bar, m',  SPACING_MIN, SPACING_MAX, spacing)]
+    sc.sliders = [('bottom',  'bottom (hang) pelvis z, m',      -1.20,       -0.50,       bottom),
+                  ('top',     'top (support) pelvis z, m',      -0.05,        0.60,       top),
+                  ('offset',  'bar offset, m (+ right higher)', -OFFSET_MAX,  OFFSET_MAX, offset),
+                  ('spacing', 'hand spacing on bar, m',         SPACING_MIN, SPACING_MAX, spacing)]
     sc.about += (f'  Bottom z={bottom:+.2f}, top z={top:+.2f}, bar offset {offset:+.2f}, '
                  f'hand spacing {spacing:.2f}.')
     return sc
@@ -218,8 +217,7 @@ def typewriter(sideways=0.0, **kw):
         notes=[(1.5, 'pull'), (4.0, 'side to side'), (10.5, 'lower')], **kw)
     sc.yunit = np.array([0, 0, 0, 0, 1, -1, 1, -1, 0, 0, 0], dtype=float)
     sc.shift(sideways)
-    sc.sliders = [('sideways', 'Side-to-side amplitude, m (0 = plain pull-up)',
-                   0.0, SIDEWAYS_MAX, sideways)]
+    sc.sliders = [('sideways', 'side to side, m', 0.0, SIDEWAYS_MAX, sideways)]
     sc.about += f'  Amplitude {sideways:.2f}.'
     return sc
 
