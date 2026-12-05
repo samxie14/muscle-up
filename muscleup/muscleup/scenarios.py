@@ -33,11 +33,10 @@ SUPPORT = dict(x=-0.09, y=0.0, z= 0.12, roll=0.0, pitch= 0.30, yaw=0.0, hip=0.0,
 EVEN  = dict(sl=TUCK, sr=TUCK, ly=0.0, lz=0.0, ry=0.0, rz=0.0)
 
 class Scenario():
-    def __init__(self, name, knots, about, mode='full', notes=()):
+    def __init__(self, name, knots, about, notes=()):
         # knots [(time, {field: value})], notes [(time, text)]
         self.name  = name
         self.about = about
-        self.mode  = mode
         self.notes = list(notes)
         vals = dict(HANG, **EVEN)
         (self.T, rows) = ([], [])
@@ -257,7 +256,6 @@ def extend_high(target=0.40, **kw):
 
 def uneven(dz=0.20, **kw):
     '''uneven bars, right bar dz higher, pull-up'''
-    kw.setdefault('mode', 'upright')
     H = dict(HANG, rz=dz, z=-0.70 + dz/2)
     P = dict(PULL, rz=dz, z=-0.44 + dz/2)
     return Scenario('uneven', [
@@ -280,38 +278,26 @@ def asym(dz=0.45, low=-0.85, **kw):
                (6.0, 'right grip coming back'), (9.0, 'lowering the torso'),
                (12.0, 'holding low'), (13.0, 'torso coming back')], **kw)
 
-def reach(dz=0.40, **kw):
-    '''hard reach to compare torso modes'''
-    kw.setdefault('mode', 'full')
-    H = dict(HANG, rz=0.0)
-    R = dict(HANG, rz=dz, z=-0.70)
-    return Scenario('reach', [
-        (0.0, H), (1.0, H), (4.0, R), (8.0, R), (11.0, H), (12.0, H)],
-        f'Right grip target rises to +{dz} m while the pelvis must stay at '
-        'z=-0.70, centered.  Run with mode=full / upright / pos / height.',
-        notes=[(1.0, 'right grip rising'), (4.0, 'holding the hard reach'), (8.0, 'back')],
-        **kw)
+# chicken dance, shoulder roll goal flaps out to this, rad
+FLAP = 1.2
 
-def chicken(pose='pull', sync=True, out=1.2, **kw):
-    '''straight-arm hang, pull-up (or other pose), chicken dance three
-       times, elbows swivel with 7th dof, hands and torso fixed, lower'''
-    base = {'hang': HANG, 'pull': PULL, 'support': SUPPORT, 'straight': STRAIGHT}[pose]
-    (a, b) = (dict(sl=out, sr=out), dict(sl=TUCK, sr=TUCK))
-    if not sync:
-        (a, b) = (dict(sl=out, sr=TUCK), dict(sl=TUCK, sr=out))
+def chicken(**kw):
+    '''straight-arm hang, pull-up, chicken dance three times, elbows
+       swivel with 7th dof, hands and torso fixed, lower'''
+    (a, b) = (dict(sl=FLAP, sr=FLAP), dict(sl=TUCK, sr=TUCK))
     knots = [(0.0, dict(STRAIGHT, **EVEN)), (1.5, STRAIGHT),   # hold bottom
-             (3.5, base), (4.0, base)]                         # pull, hold
+             (3.5, PULL), (4.0, PULL)]                         # pull, hold
     for k in range(3):                                         # flap
         knots += [(5.0 + 2.0*k, a), (6.0 + 2.0*k, b)]
     knots += [(10.0, EVEN), (10.5, EVEN), (12.5, STRAIGHT)]   # hold, lower
     return Scenario('chicken', knots,
-        f'Chicken dance at the {pose} pose: shoulder roll {TUCK:.2f} <-> {out:.2f} rad '
-        f'({"together" if sync else "alternating"}); hands and torso fixed while flapping.',
+        f'Chicken dance at the top of the pull-up: shoulder roll {TUCK:.2f} <-> {FLAP:.2f} rad; '
+        'hands and torso fixed while flapping.',
         notes=[(1.5, 'pull'), (4.0, 'flapping'), (10.5, 'lower')], **kw)
 
 SCENARIOS = {'muscleup': muscleup, 'typewriter': typewriter, 'extend_low': extend_low, 'extend_high': extend_high,
              'uneven': uneven,
-             'asym': asym, 'reach': reach, 'chicken': chicken}
+             'asym': asym, 'chicken': chicken}
 
 def make(name, **options):
     # unknown options ignored, ik options read by caller
@@ -319,5 +305,5 @@ def make(name, **options):
         raise ValueError(f"unknown case '{name}': choose from {', '.join(SCENARIOS)}")
     f = SCENARIOS[name]
     known = inspect.signature(f).parameters
-    kw = {k: v for (k, v) in options.items() if k in known or k == 'mode'}
+    kw = {k: v for (k, v) in options.items() if k in known}
     return f(**kw)

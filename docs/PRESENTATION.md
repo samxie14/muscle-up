@@ -144,18 +144,15 @@ full loop play (13 s).
   copies. The limits and joint goals are mirrored because the robot is
   symmetric, but nothing forces the arms to match. The asymmetric and
   uneven-bar cases depend on that.
-* **Torso: prescribed vs free.** By default all 6 pelvis components are
-  prescribed (`mode=full`). For uneven bars we use `upright`: the sideways
-  shift and roll are left free so the body can move toward the higher
-  grip. Free components drift back toward their waypoints when nothing
-  needs them.
+* **Torso: all 6 pelvis components are prescribed** (position and
+  orientation). We tested leaving some free; prescribing all 6 is what we
+  kept (see the question in section 5).
 * **The solver: the lecture's primary + secondary (GI §3), damped inverses
   only.**
   1. **Primary (`J_p`): grip + joint limits.** These never give.
   2. **Secondary (`q̇_s`):** solve *everything* at once (grip, torso, and 3
      rows holding the waist straight: task t), with the **joint goal**
-     (elbows in, wrists, elbow bent, free torso components) in its null
-     space.
+     (elbows in, wrists, elbow bent) in its null space.
   3. **Primary correction:** add the smallest motion that puts the hands
      back where the grip wants them. When everything is reachable, it's
      zero. When the torso is out of reach, it's what keeps the hands on
@@ -168,7 +165,7 @@ full loop play (13 s).
   J†   = Jᵀ (J Jᵀ + γ² I)⁻¹                          (GI §1.5, damped)
   ```
 
-**Know (DOF count):** 23 unknowns. The grip takes 10, the torso up to 6
+**Know (DOF count):** 23 unknowns. The grip takes 10, the torso 6
 and the waist 3, which leaves 4 for the joint goal: 2 per arm (elbow
 swivel and roll about the bar).
 
@@ -176,9 +173,9 @@ swivel and roll about the bar).
 
 * **"Why the primary correction? Why not one solve?"**
   **One solve with all rows equal is least squares: it splits the error,
-  so the hands come off the bar.** With `priority=false` (no correction) at
-  straight arms the hands come 53 mm off the bar, and up to 91 mm for a
-  target further away. With the correction, `J_p q̇_c ≈ ẋ_rp` whatever the
+  so the hands come off the bar.** We tested it (one solve, no
+  correction, like update 1): at straight arms the hands came 53 mm off
+  the bar, and up to 91 mm for a target further away. With the correction, `J_p q̇_c ≈ ẋ_rp` whatever the
   secondary did, so the hands stay at 0.1 mm and only the torso gives.
 
 * **"Why are the grip rows in task t too, not just in the primary?"**
@@ -352,14 +349,12 @@ hands 0.9 mm.
   lag 34 mm and still reach 7 rad/s on a big drag; 0.3 lags 145 mm. So we
   keep Set 7's 0.05 and add the cap.
 
-* **"Would a different mode change which task gives way?"**
-  **No: the grip is always above the torso.** What changes is how the
-  torso fails (for example, with `height` mode the free components also
-  drift).
-
-* **"What would happen with no damping / no priority?"** Offer to show it
-  (section 8): `damping:=false` chatters, and `priority:=false` pulls the
-  hands 53 mm off the bar.
+* **"What would happen with no damping / no primary correction?"**
+  **We tested both, then took the switches out of the final code.**
+  Without damping (γ ≈ 0) the hands stayed on but the joints chattered at
+  the straight-arm singularity (401 velocity reversals in `extend_low`)
+  and the next loop didn't repeat. Without the primary correction the
+  hands came 53 mm off the bar.
 
 ---
 
@@ -448,11 +443,6 @@ and relaunch with `ros2 launch muscleup final.launch.py view:=muscleup.rviz`.
 
 **Likely questions:**
 
-* **"Why `full` and not `upright` for uneven bars here?"**
-  **Freeing the roll for the whole muscle-up lets the body roll about 100°
-  sideways over the bar;** keeping the orientation prescribed keeps it
-  level.
-
 * **"Why does the spacing slider stop at 0.85?"**
   **At about 0.90 m the arms can't reach both grip spots at all.** That
   breaks the grip, the one task we never let give, so nothing lower down
@@ -470,9 +460,10 @@ and relaunch with `ros2 launch muscleup final.launch.py view:=muscleup.rviz`.
   first, then torso, and the torso gives way in exactly the direction the
   limiting arm needs.
 
-* **"How much of the torso should you prescribe for asymmetric grips?"**
-  **Height, lean and yaw; leave the sideways shift and roll free.** From
-  `case:=reach dz:=0.10` in each mode:
+* **"Did you try prescribing less of the torso?"**
+  **Yes, then removed it: we prescribe all 6.** We tested four modes on a
+  hard asymmetric reach (right grip 0.10 m up, pelvis held low and
+  centered):
 
   | Mode | Prescribed | Torso error | Free components did |
   |---|---|---|---|
@@ -481,8 +472,11 @@ and relaunch with `ros2 launch muscleup final.launch.py view:=muscleup.rviz`.
   | `upright` | x z pitch yaw | **10 mm** | slid 57 mm toward the high bar, rolled 5° |
   | `height` | z | 11 mm | slid 89 mm, plus 18 mm in x, 16° pitch and 21° yaw nobody asked for |
 
-  Prescribing everything over-constrains. Prescribing only the height
-  under-constrains: the body wanders.
+  For one hard reach, freeing the sideways shift and roll (`upright`)
+  halved the miss. But over a whole muscle-up on uneven bars, freeing the
+  roll let the body roll about 100° sideways over the bar, and prescribing
+  only the height let it wander. Prescribing all 6 keeps the body level,
+  and the torso still gives way when it has to.
 
 * **"Could the arms be mirrored here?"**
   **No, and they aren't:** each arm has its own target and they share only
@@ -578,8 +572,7 @@ elbows out and in three times → lower.
 |---|---|
 | shoulder-roll goal | 0.20 ↔ 1.2 rad |
 | hands / torso | 0.1 mm / 6 mm |
-| shoulder roll reached | 0.23–0.80 rad at the pull-up; 0.76–0.86 at `pose:=straight` |
-| variants (backup) | `sync:=false` (alternating), `pose:=straight` (flaps in the straight-arm hang) |
+| shoulder roll reached | 0.23–0.80 rad |
 
 **Likely questions:**
 
@@ -590,9 +583,10 @@ elbows out and in three times → lower.
 
 * **"Why doesn't the shoulder roll reach 1.2?"**
   **It's a goal, not a task:** it only gets what the null space allows.
-  The swing shrinks as the arm straightens: at `pose:=straight` the
-  shoulder roll barely moves (0.76–0.86), because at full extension the
-  7th DOF is gone.
+  The swing also shrinks as the arm straightens: the swivel circle's
+  radius goes to zero at full extension, so the 7th DOF is gone there.
+  That's why it flaps at the top of the pull-up, where the elbows are
+  well bent.
 
 ---
 
@@ -608,13 +602,10 @@ list is the archive in `commands.md`):
 | uneven bars, whole muscle-up | *Bar offset* slider, or `offset:=0.2` |
 | wider or narrower grip | *Hand spacing* slider, or `spacing:=0.7` |
 | side to side, bigger swing from the start | `case:=typewriter sideways:=0.2` |
-| the 7th DOF | `case:=chicken`, then `sync:=false`, then `pose:=straight` |
+| the 7th DOF | `case:=chicken` |
 | straight arms, scripted | `case:=extend_low target:=-1.5`, `case:=extend_high` |
 | uneven bars, one-bar-each case | `case:=uneven dz:=0.35` |
 | a different asymmetry | `case:=asym dz:=0.30 low:=-0.75` |
-| only prescribe height | `case:=reach dz:=0.10 mode:=height` |
-| no primary correction (all rows equal, like update 1) | `case:=extend_low priority:=false` |
-| no damping | `case:=extend_low damping:=false` |
 
 **Other questions to be ready for:**
 

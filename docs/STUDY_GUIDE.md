@@ -100,9 +100,10 @@ makes the torso the thing that gives way.
 
 We tested asking for a pelvis pose that's out of reach. With the correction,
 the hands stay on the bar (0.1 mm) and the body stops at full stretch.
-Without it (`priority=false`, one solve with all rows equal), the hands slide
-53 mm off the bar. With no damping, the joints chatter (about 400 velocity
-reversals in one loop).
+Without it (one solve with all rows equal), the hands slide 53 mm off the
+bar. With no damping, the joints chatter (about 400 velocity reversals in
+one loop). We tested both during development; the switches are no longer
+in the final code (§17.3).
 
 ---
 
@@ -228,14 +229,13 @@ Two orderings in code (`robot.py`):
 | | Rows |
 |---|---|
 | Grip (5 per hand × 2), primary | 10 |
-| Torso (pelvis), `mode=full` | 6 |
+| Torso (pelvis) | 6 |
 | Waist held straight | 3 |
 | **Task t (everything specified)** | **19** |
 | Left over for the joint goal | 23 − 19 = **4** (2 per arm) |
 
 The 2 spare DOFs per arm are the elbow swivel and the roll about the bar
-(4.3). The joint goal (§13) chooses them. In a mode that prescribes fewer
-torso components, the free ones are left over too.
+(4.3). The joint goal (§13) chooses them.
 
 ### 4.3 Which DOFs actually matter? (the "that's a lot to solve for" question)
 
@@ -422,7 +422,7 @@ Every task is written the way the lecture writes one (Inverse Kinematics
 |---|---|---|---|
 | **grip** (primary p) | 10 | `J_grip` = stack of `[Jh_L[0:3]; PERP@Jh_L[3:6]; Jh_R[0:3]; PERP@Jh_R[3:6]]` | `[v_hand,L; 0; 0; v_hand,R; 0; 0] + λ e_grip` |
 | **joint at its limit** (primary p) | 0–17 | a row of `I_N` picking that joint | `(limit − q_i)/dt` (§13.2) |
-| **torso** (in task t) | 1–6 | the `mode`'s rows of `[I₆ 0]` | `[v_d; ω_d] + λ·cap(e_torso)` |
+| **torso** (in task t) | 6 | `[I₆ 0]` | `[v_d; ω_d] + λ·cap(e_torso)` |
 | **waist straight** (in task t) | 3 | the waist rows of `I_N` | `λ(0 − q_waist)` |
 
 So
@@ -612,8 +612,9 @@ solution isn't exact. It buys bounded joint speeds near singularities.
 Small γ tracks well but is fragile; large γ is robust but sloppy. Set 7 3(b)
 showed γ = 0.01 oscillating and γ = 1.0 tracking poorly, which is why 0.05.
 
-**`damping=false`** sets both γ to 1e-6 (not 0, so the inverse still
-exists). §17 shows what happens.
+**No damping** (tested during development, switch since removed): both γ
+set to 1e-6 (not 0, so the inverse still exists). §17.3 shows what
+happened.
 
 ---
 
@@ -672,8 +673,9 @@ whatever `q̇_s` was. So the grip rows are met every tick, and the shortfall
 lands entirely on the torso. Measured at `extend_low` (17 cm out of reach):
 hands 0.1 mm off the bar, torso 170 mm short.
 
-**Without the correction** (`priority=false`, `solve()` returns `q̇_s`): one
-least-squares solve with every row equal, which is our update 1. The hands
+**Without the correction** (tested during development, `solve()` returning
+`q̇_s`; the switch is no longer in the code): one least-squares solve with
+every row equal, which is our update 1. The hands
 come 53 mm off the bar at `extend_low`, up to 91 mm at a −3.0 target.
 
 ### 11.4 Why the grip rows are in task t too, and the waist rows
@@ -776,17 +778,17 @@ lam = lam or self.lam                                    # 20, or 1/dt during Ne
 Jgrip  = [Jh[0:3]; PERP @ Jh[3:6]]  for each hand        # 10 x 23
 xrgrip = [vhand; 0; 0] + lam * self.err['grip']          # IK 3.2: xd_dot + lam e
 
-# torso: the mode's rows, error capped at emax
+# torso: pelvis position and orientation, error capped at emax
 et    = cap(self.err['torso'])                           # §12.2
-Jtor  = eye(6, N)[mask]
-xrtor = ([vd; wd] + lam * et)[mask]
+Jtor  = eye(6, N)
+xrtor = [vd; wd] + lam * et
 
 # waist straight: 3 extra rows (Set 7 2(b))
 Jwst  = eye(N)[waist columns]
 xrwst = lam * (0 - qc_waist)
 
-# joint goal (GI 3.3), free torso components drift back too
-qgdot = [lams * et on the free torso components;  lams * kgoal * (qgoal - qc) upper body]
+# joint goal (GI 3.3), upper body only (the pelvis is all in task t)
+qgdot = [0 for the 6 pelvis components;  lams * kgoal * (qgoal - qc) upper body]
 
 # solve; a joint that would pass its limit gets a primary row; solve again (≤ 8 times)
 lock = {}
@@ -808,7 +810,7 @@ qc += dt * qdot[6:]
 self.fkin();  self.error(tg)
 ```
 
-**Sizes** (`mode=full`, no joint at a limit):
+**Sizes** (no joint at a limit):
 
 | Quantity | Size |
 |---|---|
@@ -855,8 +857,7 @@ et = [v * min(1, emax / |v|)  for v in (e_torso[0:3], e_torso[3:6])]
 ```
 
 So the feedback part of the torso request is at most `λ · emax = 2 m/s`
-(and 2 rad/s), however far away the target is. The same capped error drives
-the free torso components back to their waypoints (`q̇_goal`). The reported
+(and 2 rad/s), however far away the target is. The reported
 error, and the error the readout shows, is still the true one.
 
 **Why.** Without it, a torso target far out of reach is a huge, growing
@@ -974,7 +975,6 @@ of λ_s (`kgoal`); Set 7 3(c) used this with only one joint (the elbow).
 | **elbow** | **0** (bent 90°) | 0.1 (`KELBOW`) | bends again after being straight (as Set 7 3(c)) |
 | shoulder pitch | — | 0 | left entirely to the tasks |
 | waist | 0 | 1 | (also held by its task rows) |
-| free torso components | their waypoint | 1 | come back when nothing needs them |
 
 `q_goal` comes from `joint_goal(hip, knee)` in `robot.py`, called by the
 scenario every tick. The legs get `hip` and `knee` from the keyframes, ankle
@@ -1169,9 +1169,8 @@ HW6 P4 asks. Acceleration jumps at the knots, which a cubic can't avoid.
 
 **Startup:**
 
-1. Read the parameters: `case` and its options (`target`, `dz`, `bottom`,
-   `top`, ...), and the IK switches `mode`, `priority`, `damping`,
-   `sliders`.
+1. Read the parameters: `case` and its options (`target`, `dz`, `low`,
+   `bottom`, `top`, `offset`, `spacing`, `sideways`), all numbers.
 2. Build the two chains. This reads `/robot_description` from
    `robot_state_publisher`.
 3. Build the scenario (`make(case, ...)`) and `G1`. `G1` runs
@@ -1241,7 +1240,11 @@ smooth joints.
 pelvis at about −0.78. Each cell is the worst hand error / max joint speed
 (rad/s) / velocity reversals in one loop.
 
-| Target z | Ours | `priority=false` (one solve, all rows equal) | `damping=false` (γ = 1e-6) |
+**These comparisons were tested during development and the switches then
+removed** (the final code always has the primary correction and the
+damping). The numbers are kept so we can say what happens without them.
+
+| Target z | Ours | No primary correction (one solve, all rows equal) | No damping (γ = 1e-6) |
 |---|---|---|---|
 | −0.85 | 0.1 mm / 1.37 / 0 | 24 mm / 1.37 / 0 | 0.3 mm / 2.51 / 399 |
 | −0.95 (default) | 0.1 mm / 1.37 / 0 | 53 mm / 1.37 / 0 | 0.4 mm / 2.50 / 401 |
@@ -1256,10 +1259,10 @@ pelvis at about −0.78. Each cell is the worst hand error / max joint speed
    distance (170 mm for a −0.95 target). The elbows stop at the 1.30 lock.
    Joint speeds stay low, there's no oscillation, and the size of the
    impossible request doesn't matter.
-2. **`priority=false`.** Least squares splits the conflict between the
+2. **No primary correction.** Least squares splits the conflict between the
    torso and the hands, so the hands slide off the bar, and further the
    further away the target is.
-3. **`damping=false`.** The gain 1/σ is huge in the singular direction, so
+3. **No damping.** The gain 1/σ is huge in the singular direction, so
    each step overshoots and the next one swings back: the joints chatter
    (about 400 reversals), and the next loop doesn't repeat (0.049 rad
    off). The hands stay on only because the primary correction, the limit
@@ -1271,7 +1274,7 @@ pelvis at about −0.78. Each cell is the worst hand error / max joint speed
 
 | Change | Without it |
 |---|---|
-| Primary correction (`priority=true`) | hands 24–91 mm off the bar (target −0.85 to −3.0) |
+| Primary correction | hands 24–91 mm off the bar (target −0.85 to −3.0) |
 | Grip rows stacked into task t | torso 30–90 cm off, even in the normal muscle-up |
 | Waist rows | waist rides to its 0.52 limit pressing to support |
 | Damping | about 400 velocity reversals at straight arms; loops don't repeat |
@@ -1377,8 +1380,8 @@ branch.
 
 1. *How many DOFs?* 35 = 6 floating + 29 actuated (12 legs, 3 waist, 14 arms).
    The IK solves for 23 (no legs). The fingers (14) aren't in the IK.
-2. *How many do you specify?* 19 in `mode=full` (10 grip + 6 torso + 3
-   waist). 4 are left over.
+2. *How many do you specify?* 19 (10 grip + 6 torso + 3 waist). 4 are
+   left over.
 3. *Are they all needed?* The 12 legs aren't. They're decoupled (zero columns
    in every task), so they're out of the solve and follow their joint goal.
    The 23 that matter are the pelvis, waist, and arms.
@@ -1571,14 +1574,15 @@ q̇_goal = λ_s · kgoal · (q_goal − q)                   joint goal         
 |---|---|---|---|
 | **grip**: each hand to its own target point (3) + axis along the bar (2) | 10 | primary and task t | γ_p = 0.02 |
 | **joint limits**: a joint that would cross a limit this step lands exactly on it | 0–17 | primary and task t | (same) |
-| **torso**: only the pelvis components the mode prescribes | 1–6 | task t | γ_t = 0.05 |
+| **torso**: pelvis position and orientation | 6 | task t | γ_t = 0.05 |
 | **waist straight** | 3 | task t | (same) |
-| **joint goal**: wrists, shoulder roll (elbows in), shoulder yaw, elbow bent; free torso components back to their waypoints | null space | secondary | — |
+| **joint goal**: wrists, shoulder roll (elbows in), shoulder yaw, elbow bent | null space | secondary | — |
 
 **Why this structure.** When everything is reachable, `q̇_s` already meets
 the grip and the correction is zero. When the torso is out of reach, the
-correction puts the hands back, so only the torso gives (§11.3). With
-`priority=false` there's no correction (one solve, all rows equal).
+correction puts the hands back, so only the torso gives (§11.3). Without
+the correction (tested, then removed) it's one solve with all rows equal,
+and the hands slide off (§17.3).
 
 **What changed from update 2, and why.** Update 2 solved the torso inside
 the grip's null space with a *weighted* pseudo-inverse (waist weight 0.15)
@@ -1600,17 +1604,9 @@ extra task row, with the row picking out one joint. Being in the primary, it
 ranks with the grip, above the torso. The legs aren't in any task, so they
 are simply clipped. Details in §13.2; why the elbow stops at 1.30 too.
 
-**The torso mode** (`mode:=`) picks which rows of `[I₆ 0]` are in task t:
-
-| Mode | Prescribed | Free |
-|---|---|---|
-| `full` (default) | x y z roll pitch yaw | — |
-| `pos` | x y z | orientation |
-| `upright` | x z pitch yaw | sideways y, roll |
-| `height` | z | everything else |
-
-Free components are pulled back toward their waypoint values by the joint
-goal, so they move when the grips need them and come back when they don't.
+**The torso is fully prescribed:** all 6 pelvis components (x y z roll
+pitch yaw) are rows of task t. We tested prescribing fewer (§30) and
+removed that option.
 
 **The joint goal** (§13.1):
 
@@ -1668,14 +1664,14 @@ request finite, and the primary correction holds the hands. The elbow limit
 stops the arm just short of straight, so it can bend again. The elbow joint
 goal makes sure it does.
 
-**With a switch changed** (add it to the launch command, e.g.
-`case:=extend_low priority:=false`):
+**Other runs** (`target:=-1.5` is a launch option; the other two were
+tested during development and their switches since removed from the code):
 
 | Case | Result |
 |---|---|
 | `target:=-1.5` (72 cm out of reach) | hands 0.3 mm, 2.5 rad/s (at the speed cap), no oscillation, recovery 0.47 s: the size of the error doesn't matter |
-| `priority:=false` (no primary correction: one solve, all rows equal, like update 1) | hands **53 mm off the bar**: least squares splits the error between the hands and the torso |
-| `damping:=false` | hands stay on (0.4 mm, thanks to the correction, the limit rows and the caps), but the joints **chatter** (401 velocity reversals) and the next loop doesn't repeat (0.049 rad off). Same lesson as Set 7 3: without damping, a singularity makes the joints oscillate |
+| no primary correction (one solve, all rows equal, like update 1) | hands **53 mm off the bar**: least squares splits the error between the hands and the torso |
+| no damping (γ = 1e-6) | hands stay on (0.4 mm, thanks to the correction, the limit rows and the caps), but the joints **chatter** (401 velocity reversals) and the next loop doesn't repeat (0.049 rad off). Same lesson as Set 7 3: without damping, a singularity makes the joints oscillate |
 
 ---
 
@@ -1760,10 +1756,9 @@ different targets against the one shared floating torso. Nothing in the IK
 changes. The bars are drawn from the targets: one short bar per hand when
 the heights differ.
 
-**`uneven`** (right bar 0.20 m higher; torso mode `upright`): hang,
-pull-up, lower. Hands 0.2 mm, prescribed torso components 12 mm. The free
-components do what you'd expect: the pelvis shifts up to 100 mm toward the
-high bar and rolls up to 16°. With `dz:=0.35`: hands 0.3 mm, torso 60 mm.
+**`uneven`** (right bar 0.20 m higher): hang, pull-up, lower. Hands
+0.3 mm, torso 22 mm (orientation 0.6°), no joint at a limit. With
+`dz:=0.35`: hands 0.4 mm, torso 91 mm short, both elbows reach the lock.
 
 **`asym`**, the instructor's experiment:
 
@@ -1795,34 +1790,33 @@ grip and lowering the torso both make that arm's needed reach longer.
 
 ## 30. How much of the torso must you prescribe?
 
-`case:=reach`: the right grip rises while the pelvis is commanded to stay
-low and centered. Compare the modes
-(`case:=reach dz:=0.10`, offline):
+**The final code prescribes all 6 pelvis components.** During development
+we tested prescribing fewer (a `mode` option and a `reach` case, both since
+removed). The test: the right grip rises 0.10 m while the pelvis is
+commanded to stay low and centered:
 
 | Mode | Prescribed | Torso error | What the free components did |
 |---|---|---|---|
-| `full` | x y z roll pitch yaw | **21 mm** (can't reach) | nothing is free |
+| `full` (kept) | x y z roll pitch yaw | **21 mm** (can't reach) | nothing is free |
 | `pos` | x y z | 23 mm | yawed 29° and pitched 14°, **no help** |
 | `upright` | x z pitch yaw | **10 mm** | slid 57 mm toward the high bar, rolled 5° |
 | `height` | z | 11 mm | slid 89 mm, plus 18 mm in x, 13° roll, 16° pitch and 21° yaw nobody asked for |
 
-**Conclusions:**
+**What we learned:**
 
-* **The freedom that helps is sideways shift + roll toward the high grip**,
-  the direction the limiting arm runs out of. Freeing the orientation alone
-  (`pos`) doesn't help.
-* **Prescribing everything over-constrains** an asymmetric reach: it
-  forces a level, centered torso that isn't needed.
+* **The freedom that helps one hard reach is sideways shift + roll toward
+  the high grip**, the direction the limiting arm runs out of. Freeing the
+  orientation alone (`pos`) doesn't help.
 * **Prescribing only the height under-constrains**: the free components
   wander (21° of yaw). Before the speed cap, that big motion made the
-  hands slip at `dz=0.4`.
-* **What we use:** `full` for the symmetric motions (with the pelvis x
-  chosen so the body stays balanced over the bar), `upright` for uneven
-  bars.
+  hands slip.
+* **Over a whole muscle-up, freeing the roll is worse:** on uneven bars the
+  body rolled about 100° sideways over the bar (§34.5). Prescribing all 6
+  keeps it level, and the torso still gives way where it must (it slides
+  toward the high bar by itself when out of reach).
 
-So you need the height, the lean (pitch, which is part of the movement)
-and the yaw. Leave the sideways shift and roll free whenever the two grips
-differ.
+So we prescribe everything, with the pelvis x chosen so the body stays
+balanced over the bar.
 
 ---
 
@@ -1843,26 +1837,17 @@ swivel. It's Set 7 3(c)'s elbow secondary task applied to the shoulder.
 **The dance** (`case:=chicken`, demo 3, a 12.5 s loop): hold the
 straight-arm hang (1.5 s), pull up (2 s), then the shoulder-roll goal goes
 0.20 → 1.2 rad and back, three times (1 s each way), then lower to the
-hang (2 s). `pose:=` picks where it flaps instead of the top of the pull
-(hang, support, straight); it still starts and ends in the straight-arm
-hang. While it flaps:
+hang (2 s). While it flaps:
 
 * The elbows swing from **0.05 m to 0.14 m** out to the side of the
   shoulders (shoulder roll 0.23 ↔ 0.80).
 * Hands 0.1 mm, torso 5.7 mm, 1.0 rad/s. **Nothing else moves**: that's
   what null-space motion means. (The few mm on the torso are because the
   null space of a *damped* inverse is only approximately a null space.)
-* `sync:=false` alternates the elbows; still nothing else moves (torso
-  6.3 mm).
 
 **The swivel's size depends on the elbow bend.** The elbow moves on a
-circle whose radius shrinks as the arm straightens:
-
-| Pose | Elbows swing between |
-|---|---|
-| top of the pull (well bent) | 0.05 – 0.14 m |
-| hang (`pose:=hang`) | 0.04 – 0.08 m |
-| straight arms (`pose:=straight`) | 0.05 – 0.06 m: **they barely move** |
+circle whose radius shrinks as the arm straightens. That's why the dance
+is at the top of the pull-up, where the elbows are well bent.
 
 **At full extension the seventh DOF is gone.** The circle has zero radius,
 so the projection leaves almost nothing of the shoulder-roll pull. The
@@ -1922,12 +1907,12 @@ out until the shoulders were at their limits.
 
 ### "How much of the torso pose must you specify?"
 
-**Height, lean and yaw. For asymmetric grips, leave the sideways shift and
-roll free.** Fully specified, a 0.10 m-higher grip is missed by 21 mm.
-Freeing the sideways shift and roll halves that (10 mm) by sliding 57 mm
-and rolling 5° toward the high bar. Freeing only the orientation doesn't
-help. Height alone does about as well but lets the pelvis wander (21° of
-yaw). And the x we do prescribe has to be chosen for balance: update 2's
+**We prescribe all 6, after testing fewer.** Fully specified, a 0.10
+m-higher grip is missed by 21 mm. Freeing the sideways shift and roll
+halved that (10 mm) by sliding 57 mm and rolling 5° toward the high bar,
+but over a whole muscle-up it let the body roll about 100° over the bar.
+Freeing only the orientation didn't help. Height alone let the pelvis
+wander (21° of yaw). Details in §30. And the x we do prescribe has to be chosen for balance: update 2's
 x put the center of mass 19 cm behind the bar.
 
 ### "When the tasks conflict, which one gives way, and why?"
@@ -1946,8 +1931,8 @@ physically impossible versus what is merely different:**
 
 **How the grip wins (GI §3):** the secondary solves every row at once;
 then `q̇_c = J_p†(ẋ_rp − J_p q̇_s) + q̇_s` adds the smallest correction that
-puts the hands back. Without it (`priority=false`) least squares splits the
-error, and the hands come 53 mm off the bar. The damping and the caps
+puts the hands back. Without it (tested, then removed) least squares
+splits the error, and the hands come 53 mm off the bar. The damping and the caps
 decide *how* the torso gives way: smoothly, at bounded speed.
 
 ---
@@ -1981,8 +1966,9 @@ decide *how* the torso gives way: smoothly, at bounded speed.
 9. *How do you know it recovers?* The torso error is back under 10 mm
    within 0.14 s (bottom) and 0.56 s (top), and the next loop repeats
    exactly.
-10. *What does `damping=false` show?* At straight arms the joints chatter
-    (401 velocity reversals), like Set 7 3 without damping.
+10. *What happened without damping?* (Tested, then removed.) At straight
+    arms the joints chatter (401 velocity reversals), like Set 7 3 without
+    damping.
 11. *Why no weighted inverse?* It wasn't taught. Its job (keep the waist
     straight) is done by 3 waist rows in task t.
 
@@ -1998,7 +1984,7 @@ decide *how* the torso gives way: smoothly, at bounded speed.
 | `KROLL`, `KYAW`, `KELBOW` | 3, 1, 0.1 | joint goal gain multiples: shoulder roll, shoulder yaw, elbow | `ik.py` |
 | `emax` | 0.10 m / rad | torso feedback error cap | `G1.emax` |
 | `vmax` | 2.5 | speed cap on `q̇_s` (rad/s, m/s) | `G1.vmax` |
-| `MODES` | full, pos, upright, height | which torso components are prescribed | `ik.py` |
+| `FLAP` | 1.2 rad | chicken dance: shoulder roll the elbows flap out to | `scenarios.py` |
 | `BOTTOM_REACH`, `TOP_REACH` | −0.80, +0.21 | slider readout reach limits | `scenarios.py` |
 | `RATE` | 0.3 m/s | slider target rate limit (every slider) | `node.py` |
 | `OFFSET_MAX` | 0.40 m | bar offset slider range | `scenarios.py` |
@@ -2157,7 +2143,7 @@ The arm on the higher bar needs more reach at the hang, the arm on the
 lower bar needs more at the top, so the default near-straight heights go
 out of reach as soon as the bars split. The hands stay on and the torso
 gives, as in every other case. One loop each, after the slider has
-settled (`mode=full`):
+settled:
 
 | `dz` | hands | torso short (worst) | elbows locked (per 13 s loop) | max speed | velocity reversals |
 |---|---|---|---|---|---|
@@ -2174,11 +2160,10 @@ middle of the motion: hands 0.5 mm, 3.3 rad/s at the worst moment.
 **Why the slider stops at ±0.40.** At 0.60 the joints start to oscillate
 (21 velocity reversals), and the robot is out of reach for 9 s of 13.
 
-**Why the torso stays in `mode=full`.** For a pull-up on uneven bars
-(`case:=uneven`, §29) freeing the sideways shift and roll (`upright`)
-helps. For the *whole muscle-up* it doesn't: with roll free, the body
-rolls about 100° sideways during the transition and support, even at
-`dz = 0.10`. Prescribing the full orientation keeps the body level; the
+**Why the whole torso is prescribed.** We tested freeing the sideways
+shift and roll (the removed `upright` mode, §30). For the *whole
+muscle-up* it didn't work: with roll free, the body rolled about 100°
+sideways during the transition and support, even at `dz = 0.10`. Prescribing the full orientation keeps the body level; the
 pelvis still shifts toward the high bar by itself (up to 7 cm at 0.40).
 
 **The readout with uneven bars.** Red still means an elbow is locked, or

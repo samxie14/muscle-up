@@ -9,8 +9,7 @@
    left (along the bar), z up
 
    Node:        /muscleup
-   Parameters:  case target dz low pose sync out bottom top offset spacing
-                sideways mode priority damping
+   Parameters:  case target dz low bottom top offset spacing sideways
    Publish:     /joint_states                   sensor_msgs/JointState
                 /pose                           geometry_msgs/PoseStamped
                 /twist                          geometry_msgs/TwistStamped
@@ -36,13 +35,10 @@ from visualization_msgs.msg     import Marker, MarkerArray
 from utils.TransformHelpers     import *
 from muscleup.KinematicChain    import KinematicChain
 from muscleup.robot             import *
-from muscleup.ik                import G1, MODES
+from muscleup.ik                import G1
 from muscleup.scenarios         import reach_limits, make
 
-OPTIONS = ('target', 'dz', 'low', 'pose', 'sync', 'out', 'bottom', 'top', 'offset',
-           'spacing', 'sideways', 'mode', 'priority', 'damping')
-
-IKOPTS  = ('mode', 'priority', 'damping')
+OPTIONS = ('target', 'dz', 'low', 'bottom', 'top', 'offset', 'spacing', 'sideways')
 
 # slider rate limit, every slider, m/s
 RATE = 0.3
@@ -52,16 +48,8 @@ RATE = 0.3
 Y_MISS = 0.03
 
 def parse(given):
-    # {'target': '-1.0', 'sync': 'false'} -> {'target': -1.0, 'sync': False}
-    opts = {}
-    for (k, v) in given.items():
-        if v.lower() in ('true', 'on', 'yes'):     v = True
-        elif v.lower() in ('false', 'off', 'no'):  v = False
-        else:
-            try:               v = float(v)
-            except ValueError: pass
-        opts[k] = v
-    return opts
+    # {'target': '-1.0'} -> {'target': -1.0}, every option is a number
+    return {k: float(v) for (k, v) in given.items()}
 
 def first_limit(locked, seen, straight, t):
     # once per arm, first joint at limit (seen) and first elbow lockout (straight)
@@ -90,17 +78,10 @@ class FinalNode(Node):
         chains = {s: KinematicChain(self, 'pelvis', PALM[s], CHAIN[s]) for s in SIDES}
 
         # scenario and ik, starts on bar
-        self.sc = make(self.case, **{k: v for (k, v) in opts.items() if k not in IKOPTS})
-        self.g1 = G1(chains, self.sc.target(0.0),
-                     mode=opts.get('mode', self.sc.mode),
-                     priority=opts.get('priority', True),
-                     damping=opts.get('damping', True))
+        self.sc = make(self.case, **opts)
+        self.g1 = G1(chains, self.sc.target(0.0))
         self.dt = self.g1.dt
-        self.get_logger().info(f"Case '{self.case}': {self.sc.about}")
-        self.get_logger().info(
-            f"Torso prescribes {', '.join(MODES[self.g1.mode])}; "
-            f"{'priority' if self.g1.priority else 'EQUAL WEIGHTS'}; "
-            f"damping {'on' if self.g1.damping else 'OFF'}; loop {self.sc.period:.1f} s")
+        self.get_logger().info(f"Case '{self.case}': {self.sc.about}  Loop {self.sc.period:.1f} s.")
 
         # slider window, for cases that list sliders
         self.win = None

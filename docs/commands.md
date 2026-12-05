@@ -148,46 +148,16 @@ ros2 launch muscleup final.launch.py case:=uneven dz:=0.35 view:=muscleup.rviz
 ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz
 ```
 
-**How much of the torso to prescribe** (`mode`: full, pos, upright, height):
-```bash
-ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=full view:=muscleup.rviz
-```
-```bash
-ros2 launch muscleup final.launch.py case:=reach dz:=0.10 mode:=height view:=muscleup.rviz
-```
-
-**Chicken dance variants** (`sync`: both elbows together or alternating;
-`pose`: where it flaps: hang, pull, support, straight; `out`: shoulder roll the elbows
-flap out to, rad, default 1.2):
-```bash
-ros2 launch muscleup final.launch.py case:=chicken sync:=false view:=muscleup.rviz
-```
-```bash
-ros2 launch muscleup final.launch.py case:=chicken pose:=hang view:=muscleup.rviz
-```
-
-**Comparisons**: no primary correction (all rows equal, like update 1), or
-no damping:
-```bash
-ros2 launch muscleup final.launch.py case:=extend_low priority:=false
-```
-```bash
-ros2 launch muscleup final.launch.py case:=extend_low damping:=false
-```
-
 **All options**:
 
 | Option | Cases | Meaning |
 |---|---|---|
-| `case` | all | muscleup (default), typewriter, chicken, extend_low, extend_high, uneven, asym, reach |
+| `case` | all | muscleup (default), typewriter, chicken, extend_low, extend_high, uneven, asym |
 | `view` | all | `muscleup_side.rviz` (default, side view) or `muscleup.rviz` (front view) |
 | `bottom`, `top` | muscleup | hang / support pelvis height, rel. bar |
 | `offset` | muscleup | right bar minus left bar height, ±0.40 |
 | `spacing` | muscleup | distance between the hands, 0.25 to 0.85 |
 | `sideways` | typewriter | side-to-side amplitude, 0 to 0.40 |
 | `target` | extend_low, extend_high | pelvis height asked for |
-| `dz` | uneven, asym, reach | how much higher the right grip is |
+| `dz` | uneven, asym | how much higher the right grip is |
 | `low` | asym | the pelvis height in the last phase |
-| `mode` | all | torso rows: full, pos, upright, height |
-| `pose`, `sync`, `out` | chicken | where it flaps (hang/pull/support/straight), together/alternating, shoulder roll out (rad) |
-| `priority`, `damping` | all | `false` turns off the primary correction / damping |

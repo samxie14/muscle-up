@@ -9,8 +9,8 @@
 
    primary p      grip: each hand's grip point (3) + palm axis along the
                   bar (2), plus a row holding any joint at its limit
-   task t         the primary rows stacked with the prescribed torso
-                  components and the waist held straight
+   task t         the primary rows stacked with the torso (pelvis
+                  position and orientation) and the waist held straight
    joint goal     qgdot = lams (qgoal - q)                       (GI 3.3)
 
    secondary      qsdot = Jt# xrt + (I - Jt# Jt) qgdot          (GI 3)
@@ -29,13 +29,6 @@ import numpy as np
 from utils.TransformHelpers     import *
 from muscleup.robot             import *
 
-# torso modes, which pelvis components are prescribed
-TORSO = ('x', 'y', 'z', 'roll', 'pitch', 'yaw')
-MODES = {'full':    ('x', 'y', 'z', 'roll', 'pitch', 'yaw'),
-         'pos':     ('x', 'y', 'z'),
-         'upright': ('x', 'z', 'pitch', 'yaw'),
-         'height':  ('z',)}
-
 # joint goal gains, multiply lams per joint (Set 7 3(c) used one joint only)
 KROLL  = 3.0        # shoulder roll, keeps elbows tucked
 KELBOW = 0.1        # elbow, bends again after straight
@@ -46,24 +39,16 @@ def dinv(J, gamma):
     return J.T @ np.linalg.inv(J @ J.T + gamma**2 * np.eye(len(J)))
 
 class G1():
-    def __init__(self, chains, target, mode='full', priority=True, damping=True, dt=0.01):
-        if mode not in MODES:
-            raise ValueError(f"unknown mode '{mode}': choose from {', '.join(MODES)}")
-        self.chains   = chains
-        self.idx      = {s: [J[n] for n in CHAIN[s]] for s in SIDES}
-        self.mode     = mode
-        self.mask     = [TORSO.index(c) for c in MODES[mode]]
-        self.priority = priority
-        self.damping  = damping
-        self.dt       = dt
+    def __init__(self, chains, target, dt=0.01):
+        self.chains = chains
+        self.idx    = {s: [J[n] for n in CHAIN[s]] for s in SIDES}
+        self.dt     = dt
 
         # gains
         self.lam    = 20.0      # task bandwidth, as hw5/hw6
         self.lams   = 5.0       # joint goal bandwidth, as Set 7
         self.gamma  = 0.02      # primary (grip) damping
         self.gammat = 0.05      # task t damping, as Set 7 3(b)
-        if not damping:
-            (self.gamma, self.gammat) = (1e-6, 1e-6)
         self.emax   = 0.10      # torso error cap, m and rad
         self.vmax   = 2.5       # qsdot speed cap, rad/s and m/s
 
@@ -121,21 +106,20 @@ class G1():
         xrgrip = np.concatenate([np.concatenate((tg['vhand'][s], np.zeros(2))) for s in SIDES]) \
                  + lam * self.err['grip']
 
-        # torso, prescribed components only, error capped at emax
+        # torso, pelvis position and orientation, error capped at emax
         et  = np.concatenate([v * min(1, self.emax / max(np.linalg.norm(v), 1e-9))
                               for v in (self.err['torso'][0:3], self.err['torso'][3:6])])
-        Jtor  = np.eye(6, N)[self.mask]
-        xrtor = (np.concatenate((tg['vd'], tg['wd'])) + lam * et)[self.mask]
+        Jtor  = np.eye(6, N)
+        xrtor = np.concatenate((tg['vd'], tg['wd'])) + lam * et
 
         # waist held straight, extra task rows as Set 7 2(b)
         iw    = [J[n] for n in WAIST]
         Jwst  = np.eye(N)[[U[n] for n in WAIST]]
         xrwst = lam * (0 - self.qc[iw])
 
-        # joint goal, free torso components drift back too
+        # joint goal, upper body joints only (pelvis is all in task t)
         dq    = tg['qgoal'] - self.qc
-        free  = np.array([0.0 if k in self.mask else self.lams for k in range(6)])
-        qgdot = np.concatenate((free * et, self.lams * self.kgoal * dq[IUP]))
+        qgdot = np.concatenate((np.zeros(6), self.lams * self.kgoal * dq[IUP]))
 
         # solve, a joint past its limit gets a primary row holding it on
         # the limit, then solve again
@@ -185,10 +169,6 @@ class G1():
         fast = max(np.abs(qsdot[6:]).max(), np.linalg.norm(qsdot[0:3]), np.linalg.norm(qsdot[3:6]))
         if fast > self.vmax:
             qsdot = qsdot * self.vmax / fast
-
-        # equal weights: grip and torso traded off, no grip correction
-        if not self.priority:
-            return qsdot
 
         # primary: correct the grip, qcdot = Jp# (xrp - Jp qsdot) + qsdot
         return dinv(Jp, self.gamma) @ (xrp - Jp @ qsdot) + qsdot

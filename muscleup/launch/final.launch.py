@@ -24,8 +24,7 @@ from launch_ros.actions                import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 # case options passed as strings, '' is case default
-OPTIONS = ('target', 'dz', 'low', 'pose', 'sync', 'out', 'bottom', 'top', 'offset',
-           'spacing', 'sideways', 'mode', 'priority', 'damping')
+OPTIONS = ('target', 'dz', 'low', 'bottom', 'top', 'offset', 'spacing', 'sideways')
 
 #
 # Generate the Launch Description
