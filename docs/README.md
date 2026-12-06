@@ -18,5 +18,5 @@ elbows with the arm's 7th DOF).
 | `muscleup/robot.py` | joints, limits, bar and grip, joint goal |
 | `muscleup/KinematicChain.py` | our HW5 forward kinematics |
 | `muscleup/ik.py` | the IK (lecture GI §3): secondary solves grip + torso + waist with the joint goal in its null space, then the primary (grip + joint limits) correction |
-| `muscleup/scenarios.py` | the three demos as keyframes, and the slider hooks |
+| `muscleup/scenarios.py` | the three demos as waypoints, and the slider hooks |
 | `muscleup/node.py` | the ROS node (`final`) and the slider window, started by `launch/final.launch.py` |

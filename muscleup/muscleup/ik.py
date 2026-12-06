@@ -1,23 +1,22 @@
 """
-   whole body velocity ik for g1 on the bar
+    whole body velocity ik for g1 on the bar
 
-   joint command  q_c = pelvis pose (p_c, R_c) + 29 joints 
-                  ik solves qcdot = [v_pelvis (3), w_pelvis (3), qdot_upper (17)], N = 23
+    joint command  q_c = pelvis pose (p_c, R_c) + 29 joints 
+                   ik solves qcdot = [v_pelvis (3), w_pelvis (3), qdot_upper (17)], N = 23
 
-   primary p      grip: each hand's grip point (3) + palm axis along bar (2), plus a row holding any joint at its limit
-   task t         primary rows stacked with torso (pelvis position and orientation) and waist held straight
-   joint goal     qgdot = lams kgoal (qgoal - q)
+    primary p      grip: each hand's grip point (3) + palm axis along bar (2), plus a row holding any joint at its limit
+    task t         primary rows stacked with torso (pelvis position and orientation) and waist held straight
+    joint goal     qgdot = lams kgoal (qgoal - q)
 
-   secondary      qsdot = Jt# xrt + (I - Jt# Jt) qgdot
-   primary        qcdot = Jp# xrp + (I - Jp# Jp) qsdot
-   damped inv     J#    = J^T (J J^T + gamma^2 I)^-1
-   reference      xr    = xd_dot + lam e(t_k-1)
+    secondary      qsdot = Jt# xrt + (I - Jt# Jt) qgdot
+    primary        qcdot = Jp# xrp + (I - Jp# Jp) qsdot
+    damped inv     J#    = J^T (J J^T + gamma^2 I)^-1
+    reference      xr    = xd_dot + lam e(t_k-1)
 
-   caps for targets out of reach
-      emax   torso error used in xrt capped at 0.10 m / 0.10 rad
-      vmax   qsdot scaled down so no joint or pelvis speed passes 2.5
+    caps for targets out of reach
+        emax   torso error used in xrt capped at 0.10 m / 0.10 rad
+        vmax   qsdot scaled down so no joint or pelvis speed passes 2.5
 """
-
 import numpy as np
 
 from utils.TransformHelpers     import *

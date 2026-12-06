@@ -77,7 +77,7 @@ lag); ours are numeric versions of the same things (§20).
 * **The task:** the Unitree G1 hangs from a bar and does a muscle-up:
   hang, pull, transition over the bar, press to support, lower.
 * **What we command:** only the pelvis: position and forward lean, through
-  four keyframes (HANG → PULL → DIP → SUPPORT and back), joined by cubic
+  four waypoints (HANG → PULL → DIP → SUPPORT and back), joined by cubic
   splines. No joint angles are scripted.
 * **What the IK must keep:** both hands on the bar, every joint in its
   limits. The torso follows its path as long as that's possible.
@@ -112,7 +112,7 @@ lag); ours are numeric versions of the same things (§20).
   waypoints keep the center of mass within about 2.4 cm of the bar's
   vertical plane.** The hands can roll on the bar, so they couldn't hold an
   off-center body (§16.2).
-* **"How is it smooth?"** **A cubic spline per field; interior keyframes
+* **"How is it smooth?"** **A cubic spline per field; interior waypoints
   get the average of their neighbors' slopes, so the body flows through
   PULL and DIP; it only stops where a pose is held.** Position and velocity
   are continuous (§16.3).
@@ -313,7 +313,7 @@ correction: hands 145 mm off.
 **Say:**
 
 * **Only the torso target moves**; the hands stay put. The pattern is
-  one number per keyframe (left, right, left, right) times the amplitude.
+  one number per waypoint (left, right, left, right) times the amplitude.
 * **What stops it is a wrist, not an elbow:** swinging toward the left
   hand, the left forearm twists to keep the palm along the bar, and the
   wrist roll reaches its limit (±1.97) from about 0.20. Its limit row is
@@ -375,7 +375,7 @@ splines; Newton–Raphson start.
 
 **Ours:** the floating pelvis as 6 unknowns; the 5-row grip with free roll;
 nesting GI §3 twice; joint limits as primary rows; the elbow lock; the two
-caps; the slider window, rate limit and feedforward; the knot velocities.
+caps; the slider window, rate limit and feedforward; the waypoint velocities.
 The full list with sources is [`REFERENCE_CHECK.md`](REFERENCE_CHECK.md).
 
 **Not modeled:** forces and torques (could the G1's shoulders lift it?),

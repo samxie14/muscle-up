@@ -12,7 +12,7 @@ marked throughout. The complete side-by-side check is
 
 **Where every number comes from.** Three kinds:
 
-1. **Set in the code**: gains, limits, keyframes, slider ranges.
+1. **Set in the code**: gains, limits, waypoints, slider ranges.
 2. **Measured offline**: every other number unless marked. A test script
    (written by Claude; not in the repo or the package) runs the package's
    own `G1`, scenarios and the node's update loop, including the slider
@@ -42,7 +42,7 @@ marked throughout. The complete side-by-side check is
 13. [The two caps](#13-the-two-caps)
 14. [One IK step, line by line](#14-one-ik-step-line-by-line)
 15. [The start: Newton–Raphson](#15-the-start-newtonraphson)
-16. [The trajectory: keyframes and splines](#16-the-trajectory-keyframes-and-splines)
+16. [The trajectory: waypoints and splines](#16-the-trajectory-waypoints-and-splines)
 17. [Singularities: out of reach and back](#17-singularities-out-of-reach-and-back)
 18. [The three demos: what they show, measured](#18-the-three-demos-what-they-show-measured)
 19. [The ROS side: node, slider window, RViz](#19-the-ros-side-node-slider-window-rviz)
@@ -62,7 +62,7 @@ bar, wrists turn over), press to straight-arm support, lower. It loops
 every 13 s.
 
 * **What we command:** only the **pelvis path** (position + forward lean)
-  through keyframes, joined by cubic splines, plus where the hands grip.
+  through waypoints, joined by cubic splines, plus where the hands grip.
 * **What the IK must keep:** both hands on the bar (5 constraints each,
   rolling about the bar is free) and every joint inside its limits.
 * **How:** the lecture's velocity IK (IK §3.2) with the **primary +
@@ -90,7 +90,7 @@ arm's 7th DOF: elbows flap while the hands and torso stay still).
 | `muscleup/robot.py` | joint names and order, limits (with the elbow lock), bar and grip geometry, finger angles, `joint_goal()` |
 | `muscleup/KinematicChain.py` | our HW5 chain: URDF → steps → `fkin(q)` returns `(p, R, Jv, Jw)` |
 | `muscleup/ik.py` | `G1`: the IK. `hand`, `fkin`, `error`, `step`, `solve`, and `dinv` |
-| `muscleup/scenarios.py` | the three cases as keyframes, `Scenario.target(t)`, the slider hooks, `reach_limits()` |
+| `muscleup/scenarios.py` | the three cases as waypoints, `Scenario.target(t)`, the slider hooks, `reach_limits()` |
 | `muscleup/node.py` | the ROS node (`final`): 100 Hz loop, publishing, the slider window |
 | `launch/final.launch.py` | starts `robot_state_publisher`, RViz (with our config), and the node |
 | `rviz/muscleup_side.rviz`, `rviz/muscleup.rviz` | side view (default) and front view |
@@ -135,7 +135,7 @@ arm's 7th DOF: elbows flap while the hands and torso stay still).
 | `*_hand_palm_link` | tip of each chain | left palm's −z, right palm's +z lie along +ŷ when gripping |
 | grip point | palm frame + `GRIP = (0.062, ∓0.038, 0)` | where the bar's **center line** passes through the hand |
 
-All keyframe positions are **relative to the bar** (the bars' midpoint):
+All waypoint positions are **relative to the bar** (the bars' midpoint):
 pelvis z = −0.78 means 0.78 m below the bar, at world z = 0.82.
 
 | Axis | Points | In the motion | Rotation about it | Sliders on it |
@@ -546,7 +546,7 @@ of `q̇_goal` is 0 (the pelvis is fully in task t).
 
 `joint_goal(roll_left, roll_right)` in `robot.py` builds the 29-long
 `q_goal`; the scenario calls it every tick with the shoulder-roll goal from
-the keyframes (`sl`, `sr`: `TUCK` except during the chicken dance).
+the waypoints (`sl`, `sr`: `TUCK` except during the chicken dance).
 
 **Why gain 0.1 on the elbow:** strong enough to bend the arm back after it
 was straight, weak enough not to fight the torso at the top press.
@@ -789,13 +789,18 @@ slight outward roll puts both on the right branch.
 
 ---
 
-## 16. The trajectory: keyframes and splines
+## 16. The trajectory: waypoints and splines
 
 ### 16.1 What gets planned
 
-**Only the pelvis and a few task inputs.** Never joint angles. A keyframe
+The terms are the lecture's (Traj §1.4): a trajectory is split into
+**segments**, and the intermediate points it must pass through are
+**waypoints**. In the code a case is a list of waypoints
+`(time, {field: value})`.
+
+**Only the pelvis and a few task inputs.** Never joint angles. A waypoint
 sets any of these fields (unset fields carry over from the previous
-keyframe):
+waypoint):
 
 | Field | Meaning | Used by |
 |---|---|---|
@@ -833,9 +838,9 @@ about 2.4 cm of the bar's vertical plane). The hands can roll on the bar,
 so they can't hold a body whose center of mass is in front of or behind
 it. The legs hang straight.
 
-### 16.3 Splines and knot velocities
+### 16.3 Splines and waypoint velocities
 
-Each field, between two keyframes, is a cubic (Traj §2.3,
+Each field, between two waypoints, is a cubic (Traj §2.3,
 `spline(t, T, p0, pf, v0, vf)`):
 
 ```
@@ -843,15 +848,15 @@ p(τ) = c0 + c1 τ + c2 τ² + c3 τ³
 c0 = p0,  c1 = v0,  c2 = 3(pf − p0)/T² − vf/T − 2v0/T,  c3 = −2(pf − p0)/T³ + vf/T² + v0/T²
 ```
 
-**Knot velocities** (`Scenario.vel()`, ours):
+**Waypoint velocities** (`Scenario.vel()`, ours):
 
-* **Interior knot:** the average of its neighbors,
+* **Interior waypoint:** the average of its neighbors,
   `(P[k+1] − P[k−1]) / (T[k+1] − T[k−1])`, so the body flows through PULL
   and DIP without stopping (the HW5 P1(b) problem: otherwise it would stop
   dead at every waypoint).
-* **A knot that starts or ends a hold** (same value as a neighbor) and the
-  first and last knot: velocity 0, a real stop. This is checked per field.
-* Position and velocity are continuous at every knot (**C¹**);
+* **A waypoint that starts or ends a hold** (same value as a neighbor) and the
+  first and last waypoint: velocity 0, a real stop. This is checked per field.
+* Position and velocity are continuous at every waypoint (**C¹**);
   acceleration jumps (a cubic can't avoid it; a quintic, Traj §2.4, would).
 
 `t % period` loops it; every case ends where it starts, so each loop
@@ -865,7 +870,7 @@ time  0     1.5        3.5        5.0       6.5       8.5       10.0      11.5  
        hold     pull up   transition   press      hold      lower     lower     lower
 ```
 
-Knot velocities (z, pitch), with the default heights (bottom −0.78, top
+Waypoint velocities (z, pitch), with the default heights (bottom −0.78, top
 +0.19):
 
 ```
@@ -903,28 +908,28 @@ The body never stops between 1.5 and 6.5 s. The fastest the spline moves
 the pelvis is **0.30 m/s, at t ≈ 5.5 s in the press**. The way down
 (8.5 → 13 s) mirrors the way up.
 
-### 16.5 How the sliders reach the keyframes
+### 16.5 How the sliders reach the waypoints
 
-The sliders never touch the IK. They rewrite keyframe values
+The sliders never touch the IK. They rewrite waypoint values
 (`Scenario.knob()`), and the spline does the rest:
 
 | Slider | Method | Changes | Feedforward added in `target()` |
 |---|---|---|---|
-| bottom, top | `heights(b, t)` | pelvis z at the hang knots `[0, 1, 8]` and support knots `[4, 5]` | — (the spline's own ż) |
-| bar offset dz | `offset(dz, ḋz)` | `lz = −dz/2`, `rz = +dz/2` on every knot | hand z rates `∓ḋz/2` |
-| hand spacing w | `spacing(w, ẇ)` | `ly = ry = w/2 − 0.22` on every knot | hand y rates `±ẇ/2` |
-| typewriter amplitude A | `shift(A, Ȧ)` | pelvis `y = A · yunit` on every knot | pelvis `Ȧ u(t)` in y |
+| bottom, top | `heights(b, t)` | pelvis z at the hang waypoints `[0, 1, 8]` and support waypoints `[4, 5]` | — (the spline's own ż) |
+| bar offset dz | `offset(dz, ḋz)` | `lz = −dz/2`, `rz = +dz/2` on every waypoint | hand z rates `∓ḋz/2` |
+| hand spacing w | `spacing(w, ẇ)` | `ly = ry = w/2 − 0.22` on every waypoint | hand y rates `±ẇ/2` |
+| typewriter amplitude A | `shift(A, Ȧ)` | pelvis `y = A · yunit` on every waypoint | pelvis `Ȧ u(t)` in y |
 
 The slider rate is real target motion, so it goes into `ẋ_d` of
 `ẋ_r = ẋ_d + λe`: a bar moving at 0.3 m/s is tracked instead of trailed by
 `0.3/λ = 15 mm` *(hand calc)*.
 
 **The typewriter's pattern.** `yunit = [0, 0, 0, 0, +1, −1, +1, −1, 0, 0, 0]`,
-one number per knot. The spline is linear in the knot values, so
+one number per waypoint. The spline is linear in the waypoint values, so
 `y(t) = A · u(t)` with `u(t)` the spline through `yunit`. While A changes,
 `ẏ = Ȧ u(t) + A u̇(t)`; the spline gives `A u̇`, and `target()` adds `Ȧ u`.
 
-### 16.6 The other two cases' keyframes
+### 16.6 The other two cases' waypoints
 
 * **Typewriter** (13 s): straight-arm hang (`STRAIGHT`, z −0.78) 0–1.5,
   pull to PULL by 3.5, hold to 4.0, sides at 5.0 (+A), 6.5 (−A), 8.0 (+A),
@@ -1267,7 +1272,7 @@ elbow barely moving, velocities under 1 rad/s; pelvis z doesn't move.*
  ┌─────────────────────────────┐               ┌────────────────────────────────────────────┐
  │ one Scale per sc.sliders    │── values ────►│ knob[k] += clip(want − knob[k], ±RATE·dt)   │
  │ ▲ start marker under each   │   (floats)    │ rate[k] = that step / dt                    │
- │ [reset to start]            │               │ sc.knob(knobs, rates) → keyframes rewritten │
+ │ [reset to start]            │               │ sc.knob(knobs, rates) → waypoints rewritten │
  │ readout (red / green)       │◄── state ─────│ tg = sc.target(t); out = g1.step(tg)        │
  └─────────────────────────────┘  every 0.1 s  └────────────────────────────────────────────┘
 ```
@@ -1387,7 +1392,7 @@ The short version; every item with its source is in
 | primary + secondary (GI §3), joint goal (GI §3.3), elbow-bent goal (Set 7 3(c)) | nesting GI §3 twice (task t as the secondary, then the grip correction) |
 | extra task rows (Set 7 2(b)) | joint limits as primary rows with a re-solve; the 1.30 elbow lock |
 | chains from a common root, full-size Jacobians (MKC) | the 5-row grip with `PERP @ (a × ŷ)` and free roll |
-| `KinematicChain` (hw5), `spline` (Traj §2.3), Euler-angle orientation (IK §6.2) | the average-of-neighbors knot velocities |
+| `KinematicChain` (hw5), `spline` (Traj §2.3), Euler-angle orientation (IK §6.2) | the average-of-neighbors waypoint velocities |
 | Newton–Raphson (IK §1) | doing it with the damped IK step, 300 fixed iterations |
 | node and launch structure (hw solutions); saving our own `.rviz` (Runtime Tips §2.3) | the two caps, the slider window and its rate limit, per-joint goal gains |
 
@@ -1440,7 +1445,7 @@ bent-elbow goal bends the arm again and the next loop is the normal one.
 **"Walk us through the trajectory."**
 **Only the pelvis is planned: position and lean, through four waypoints,
 over a 13 s loop.** HANG, PULL, DIP, SUPPORT and back. Each field is a cubic
-spline; interior knots get the average of their neighbors' slope so the
+spline; interior waypoints get the average of their neighbors' slope so the
 body flows through PULL and DIP; holds and the ends get zero velocity. The
 spline gives `p_d, v_d, R_d, ω_d` (feedforward and the target for the
 feedback); the x values were chosen to keep the center of mass over the
@@ -1459,10 +1464,10 @@ desired velocity is `Δq = J†e`; 300 of them from an arms-up guess. The guess
 picks the solution branch.
 
 **"How do the sliders work?"**
-**They rewrite keyframes; the IK never knows.** Tk runs in its own thread
+**They rewrite waypoints; the IK never knows.** Tk runs in its own thread
 and writes one float per slider. Every 10 ms the node moves its copy toward
 it at ≤ 0.3 m/s and passes value and rate to the scenario, which rewrites
-the relevant keyframe fields; the rate is fed forward into `ẋ_d`. Out of
+the relevant waypoint fields; the rate is fed forward into `ẋ_d`. Out of
 reach is handled the same way as everywhere else.
 
 ---

@@ -1,20 +1,15 @@
-"""scenarios.py
-
-   each case is keyframes (time, fields), fields not set carry over from
-   the keyframe before
-
-      x y z     pelvis position from the bar (midpoint of the bars), m
-      pitch     pelvis lean about world y, rad, + leans forward
-      sl sr     left right shoulder roll goal, outward +
-      ly lz     left grip offset, out along the bar and up, m
-      ry rz     right grip offset, out along the bar and up, m
-
-   each field is a cubic spline through its keyframes (Trajectories 2.3),
-   interior knots get the average velocity of their neighbors, the ends
-   and any knot that starts or ends a hold get velocity 0
-
 """
+    each case is waypoints (time, fields), fields not set carry over from
+    waypoint before
 
+        x y z     pelvis position from bar (midpoint of bars), m
+        pitch     pelvis lean about world y, rad, + leans forward
+        sl sr     left right shoulder roll goal, outward +
+        ly lz     left grip offset, out along the bar and up, m
+        ry rz     right grip offset, out along the bar and up, m
+
+    each field is cubic spline through its waypoints
+"""
 import inspect
 import numpy as np
 
@@ -24,7 +19,7 @@ from muscleup.robot             import *
 
 FIELDS = ('x', 'y', 'z', "pitch", "sl", "sr", "ly", "lz", "ry", "rz")
 
-# body waypoints, center of mass kept under or over the bar
+# body waypoints, center of mass kept under or over bar
 HANG = dict(x=-0.03, y=0.0, z=-0.73, pitch=0.00)
 PULL = dict(x=-0.11, y=0.0, z=-0.45, pitch=-0.20)
 DIP = dict(x=-0.10, y=0.0, z=-0.15, pitch=0.00)
@@ -34,57 +29,56 @@ SUPPORT = dict(x=-0.09, y=0.0, z=0.12, pitch=0.30)
 EVEN = dict(sl=TUCK, sr=TUCK, ly=0.0, lz=0.0, ry=0.0, rz=0.0)
 
 class Scenario():
-    def __init__(self, name, knots, about, notes=()):
-        # knots [(time, {field: value})], notes [(time, text)]
+    def __init__(self, name, waypoints, about, notes=()):
+        # waypoints [(time, {field: value})], notes [(time, text)]
         self.name = name
         self.about = about
         self.notes = list(notes)
         vals = dict(HANG, **EVEN)
         (self.T, rows) = ([], [])
-        for (t, kf) in knots:
-            vals = dict(vals, **kf)
+        for (t, wp) in waypoints:
+            vals = dict(vals, **wp)
             self.T.append(t)
             rows.append([vals[f] for f in FIELDS])
         self.P = np.array(rows)
         self.period = self.T[-1]
 
-        # slider support: knots the height sliders move, feedforward rates
-        # of the sliders that move every knot, typewriter swing pattern
-        self.bottom_knots = []
-        self.top_knots = []
+        # slider support: waypoints height sliders move, feedforward
+        # rates of sliders that move every waypoint, typewriter swing pattern
+        self.bottom_waypoints = []
+        self.top_waypoints = []
         self.dzdot = 0.0                       # bar offset rate
         self.wdot = 0.0                        # hand spacing rate
-        self.ydot = 0.0                        # side-to-side amplitude rate
-        self.yunit = np.zeros(len(knots))      # pelvis y per unit amplitude, per knot
-        self.sliders = []                      # (key, label, lo, hi, start) for the window
+        self.ydot = 0.0                        # side to side amplitude rate
+        self.yunit = np.zeros(len(waypoints))  # pelvis y per unit amplitude, per waypoint
+        self.sliders = []                      # (key, label, lo, hi, start) for window
 
     def heights(self, bottom, top):
-        # bottom and top knot heights
+        # bottom and top waypoint heights
         z = FIELDS.index('z')
-        self.P[self.bottom_knots, z] = bottom
-        self.P[self.top_knots,    z] = top
+        self.P[self.bottom_waypoints, z] = bottom
+        self.P[self.top_waypoints,    z] = top
 
     def offset(self, dz, dzdot=0.0):
         # bar offset, right bar dz/2 up and left dz/2 down, so pelvis
-        # heights stay relative to the bars' midpoint
+        # heights stay relative to bars' midpoint
         self.P[:, FIELDS.index("lz")] = -dz/2
         self.P[:, FIELDS.index("rz")] = dz/2
         self.dzdot = dzdot
 
     def spacing(self, w, wdot=0.0):
-        # hand spacing, each hand w/2 from center along the bar
+        # hand spacing, each hand w/2 from center along bar
         self.P[:, FIELDS.index("ly")] = w/2 - WIDTH
         self.P[:, FIELDS.index("ry")] = w/2 - WIDTH
         self.wdot = wdot
 
     def shift(self, a, adot=0.0):
-        # side-to-side amplitude, pelvis y = a * pattern (world y, + toward
-        # the robot's left)
+        # side to side amplitude, pelvis y = a * pattern (world y, + toward robot's left)
         self.P[:, FIELDS.index('y')] = a * self.yunit
         self.ydot = adot
 
     def knob(self, values, rates):
-        # slider values into the keyframes, slider rates are feedforward
+        # slider values into waypoints
         if "bottom" in values:
             self.heights(values["bottom"], values["top"])
         if "offset" in values:
@@ -95,7 +89,7 @@ class Scenario():
             self.shift(values["sideways"], rates["sideways"])
 
     def vel(self, k, P):
-        # knot velocity: average of the neighbors, 0 at the ends and holds
+        # waypoint velocity: average of neighbors, 0 at ends and holds
         T = self.T
         if k == 0 or k == len(T) - 1:
             return np.zeros(P.shape[1])
@@ -104,7 +98,7 @@ class Scenario():
         return np.where(hold, 0.0, v)
 
     def curve(self, t, P):
-        # spline through the knot rows P at t, looping
+        # spline through waypoint rows P at t
         t = t % self.period
         k = next(k for k in range(len(self.T) - 1) if t <= self.T[k+1])
         return spline(t - self.T[k], self.T[k+1] - self.T[k],
@@ -133,39 +127,34 @@ class Scenario():
         return [txt for (tn, txt) in self.notes if (a < tn <= b) or (b < a and (tn > a or tn <= b))]
 
 def bars(f):
-    # one bar if the grips are level, else one short bar per hand
+    # one bar if grips are level, else one short bar per hand
     if abs(f["lz"] - f["rz"]) < 1e-6:
         return [(PBAR + pxyz(0, 0, f["lz"]), 1.2)]
-    return [(PBAR + pxyz(0,  0.36, f["lz"]), 0.56),
-            (PBAR + pxyz(0, -0.36, f["rz"]), 0.56)]
+    return [(PBAR + pxyz(0,  0.36, f["lz"]), 0.56), (PBAR + pxyz(0, -0.36, f["rz"]), 0.56)]
 
-#
-#   Muscle-up  (demo 1)
-#
-# pelvis heights where the elbows reach the lockout, measured offline
+####   muscle up ####
+# pelvis heights where elbows reach lockout
 BOTTOM_REACH = -0.80
 TOP_REACH = 0.21
 
-# default heights, arms near straight but in reach
+# default heights
 BOTTOM = -0.78
 TOP = 0.19
 
-# bar offset slider range, past this the joints start to oscillate
+# bar offset slider range
 OFFSET_MAX = 0.40
 
-# hand spacing slider range, total grip width, outside this the joints
-# oscillate (narrow) or the grip itself can't be reached (wide)
+# hand spacing slider range, total grip width
 SPACING_MIN = 0.25
 SPACING_MAX = 0.85
 
-# where the pelvis stops (bottom, top) vs hand spacing, measured offline
+# where pelvis stops (bottom, top) vs hand spacing
 STOPW = (0.25,   0.30,   0.35,   0.44,   0.50,   0.60,   0.70,   0.80,   0.85)
 STOPLO = (-0.792, -0.792, -0.790, -0.780, -0.771, -0.746, -0.709, -0.651, -0.606)
 STOPHI = (0.203,  0.203,  0.201,  0.193,  0.184,  0.161,  0.126,  0.072,  0.032)
 
 def reach_limits(spacing=2*WIDTH, offset=0.0):
-    # readout reach limits, shifted by the spacing's stop heights and in by
-    # half the bar offset (the far bar)
+    # readout reach limits, shifted by spacing's stop heights and in by half bar offset (far bar)
     lo = BOTTOM_REACH + np.interp(spacing, STOPW, STOPLO) - np.interp(2*WIDTH, STOPW, STOPLO)
     hi = TOP_REACH    + np.interp(spacing, STOPW, STOPHI) - np.interp(2*WIDTH, STOPW, STOPHI)
     return (lo + abs(offset)/2, hi - abs(offset)/2)
@@ -182,8 +171,8 @@ def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, spacing=2*WIDTH):
         "The muscle-up: hang, pull, transition, press to support, lower.",
         notes=[(1.5, "pull"), (3.5, "transition"), (5.0, "press"),
                (6.5, "support hold"), (8.5, "lower")])
-    sc.bottom_knots = [0, 1, 8]      # hang knots
-    sc.top_knots = [4, 5]            # support knots
+    sc.bottom_waypoints = [0, 1, 8]      # hang waypoints
+    sc.top_waypoints = [4, 5]            # support waypoints
     sc.heights(bottom, top)
     sc.offset(offset)
     sc.spacing(spacing)
@@ -208,13 +197,13 @@ def typewriter(sideways=0.0):
     """straight-arm hang, pull-up, side to side along the bar twice
        (left, right, left, right, + is robot's left), lower, sideways is
        the amplitude, 0 is a plain pull-up"""
-    knots = [(0.0, STRAIGHT), (1.5, STRAIGHT),        # hold bottom
-             (3.5, PULL), (4.0, PULL),                # pull, hold
-             (5.0, PULL), (6.5, PULL),                # left, right
-             (8.0, PULL), (9.5, PULL),                # left, right
-             (10.5, PULL), (11.0, PULL),              # center, hold
-             (13.0, STRAIGHT)]                        # lower
-    sc = Scenario("typewriter", knots,
+    waypoints = [(0.0, STRAIGHT), (1.5, STRAIGHT),    # hold bottom
+                 (3.5, PULL), (4.0, PULL),            # pull, hold
+                 (5.0, PULL), (6.5, PULL),            # left, right
+                 (8.0, PULL), (9.5, PULL),            # left, right
+                 (10.5, PULL), (11.0, PULL),          # center, hold
+                 (13.0, STRAIGHT)]                    # lower
+    sc = Scenario("typewriter", waypoints,
         "Typewriter: pull-up, side to side along the bar twice, lower.",
         notes=[(1.5, "pull"), (4.0, "side to side"), (10.5, "lower")])
     sc.yunit = np.array([0, 0, 0, 0, 1, -1, 1, -1, 0, 0, 0], dtype=float)
@@ -233,12 +222,12 @@ def chicken():
     """straight-arm hang, pull-up, chicken dance three times (the 7th DOF:
        elbows swivel, hands and torso fixed), lower"""
     (a, b) = (dict(sl=FLAP, sr=FLAP), dict(sl=TUCK, sr=TUCK))
-    knots = [(0.0, STRAIGHT), (1.5, STRAIGHT),        # hold bottom
-             (3.5, PULL), (4.0, PULL)]                # pull, hold
+    waypoints = [(0.0, STRAIGHT), (1.5, STRAIGHT),    # hold bottom
+                 (3.5, PULL), (4.0, PULL)]            # pull, hold
     for k in range(3):                                # flap out, in
-        knots += [(5.0 + 2.0*k, a), (6.0 + 2.0*k, b)]
-    knots += [(10.5, b), (12.5, STRAIGHT)]            # hold, lower
-    return Scenario("chicken", knots,
+        waypoints += [(5.0 + 2.0*k, a), (6.0 + 2.0*k, b)]
+    waypoints += [(10.5, b), (12.5, STRAIGHT)]        # hold, lower
+    return Scenario("chicken", waypoints,
         f"Chicken dance at the top of the pull-up: shoulder roll {TUCK:.2f} <-> {FLAP:.2f} rad; "
         "hands and torso fixed while flapping.",
         notes=[(1.5, "pull"), (4.0, "flapping"), (10.5, "lower")])

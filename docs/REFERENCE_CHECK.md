@@ -29,6 +29,7 @@ It has four parts:
 | An extra task row on a joint combination, reference `λ(0 − J_row q)` | waist rows `xrwst = λ(0 − q_waist)` | Set 7 2(b) (`J7` row, `λ(0 − J7 q)`) |
 | One kinematic chain per branch from a common root, expanded to full-size Jacobians with zero columns | `CHAIN`, `hand()` placing columns with `U[...]` | MKC §3 Step 1 and §4 code |
 | `KinematicChain` (parse the URDF tip→base, `fkin` walking the steps, `Jv = n × (p_tip − p_i)`, `Jw = n`) | `KinematicChain.py` | hw5 `KinematicChainSol.py`: identical, line for line (only the file name in the docstring differs) |
+| A trajectory as segments through waypoints | `Scenario` (each case is a list of waypoints) | Traj §1.4 ("Segments, Waypoints, Goals"); hw5 P1/P2 and hw6 P3/P4 pick the segment by time |
 | Cubic spline segments `spline(t, T, p0, pf, v0, vf)` | `Scenario.curve()` | Traj §2.3; `TrajectoryUtils` |
 | Orientation path from single-axis rotations, `ω_d` from the rotation's axis | `Rd = Roty(pitch)`, `wd = ŷ·pitch_dot` | IK §6.2 |
 | Node skeleton: 100 Hz timer, `t` starts at −dt, wait for a `/joint_states` subscriber, publish `/joint_states`, `/pose`, `/twist` with a `world` header, a TF broadcaster | `FinalNode` in `node.py` | hw5/hw6 solution nodes |
@@ -69,7 +70,7 @@ Ordered from most to least likely to be asked about.
 | 6 | **Torso error cap** `emax = 0.10` m / rad. | `step()` | For an unreachable target, `λe` grows without bound. With every slider at its extreme, 0.15 and 0.20 oscillate (about 2000–2900 velocity reversals). 0.10 doesn't (17). With no cap at all the waist folds to its 0.52 limit. |
 | 7 | **Speed cap** `vmax = 2.5`: the whole secondary velocity is scaled down if anything in it is faster. | `solve()` | `q + dt·q̇` is a linearization. Near straight arms big steps make the hands slip. Bottom at −3.0 without it: 12 rad/s, hands 4.1 mm. With it: 2.5 rad/s, 0.4 mm. The normal muscle-up's own peak is 2.30, so it never acts there. |
 | 8 | **Grip orientation error `PERP @ (a × ŷ)`**: 2 rows instead of IK §4's 3-row `eR`. | `error()` | We only want the palm axis `a` along the bar, not a full orientation, because the hand must roll about the bar. `a × ŷ` is the same quantity as `eR` for small angles (axis × sin angle), with the always-zero y component dropped. |
-| 9 | **Knot velocities**: average of the two neighbors (Catmull–Rom). 0 at the ends and at any knot that starts or ends a hold. | `Scenario.vel()` | Traj gives the spline but not a rule for the waypoint velocities. HW5 P1(b) set one by hand. Averaging is the standard way to pass through a waypoint without stopping. |
+| 9 | **Waypoint velocities**: average of the two neighbors (Catmull–Rom). 0 at the ends and at any waypoint that starts or ends a hold. | `Scenario.vel()` | Traj gives the spline but not a rule for the waypoint velocities. HW5 P1(b) set one by hand. Averaging is the standard way to pass through a waypoint without stopping. |
 | 10 | **Newton–Raphson by reusing the IK step** with λ = 1/dt and zero desired velocity, a fixed 300 iterations. IK §1 uses `J⁻¹` and iterates until ‖e‖ < 1e-6. | `G1.__init__` | Ours is damped and also runs the caps, the joint goal and the limit rows, so each iteration is not a pure `J⁻¹e` step. Measured: the grips end within 7.5 µm (never below 1e-6 because of the damping), and the torso 3.4 mm from its target. The pelvis is an unknown too, so it moves a little. Good enough as a start. |
 | 11 | **Pelvis orientation integration** `R_c ← Rotn(ω/‖ω‖, ‖ω‖dt) R_c`. The notes only integrate joint angles. | `step()` | Exact for a constant ω over the step, and keeps `R_c` orthonormal. `R + dt[ω]×R` would drift. |
 | 12 | **λ = 20.** IK §3.2 says λ ≈ 0.1/dt = 10 at 100 Hz, and your Set 7 used 10. | `self.lam` | The hw5/hw6 *solutions* use 20 (`self.lam = 20`). Either is defensible: 20 gives a 50 ms time constant. |
@@ -87,9 +88,9 @@ Ordered from most to least likely to be asked about.
 Limitations of the current code worth knowing if asked. None is a bug that
 shows in RViz.
 
-1. **The typewriter's first and last side keyframes aren't stops.** The
-   average-velocity rule gives the first +A knot (t = 5.0) and the last −A
-   knot (t = 9.5) a nonzero velocity, because their neighbors are 0 and ∓A.
+1. **The typewriter's first and last side waypoints aren't stops.** The
+   average-velocity rule gives the first +A waypoint (t = 5.0) and the last −A
+   waypoint (t = 9.5) a nonzero velocity, because their neighbors are 0 and ∓A.
    So the spline passes the side slightly before turning: peak 0.2022 m for
    A = 0.20, a 1.1 % overshoot. The middle two sides are true stops. Making
    them all stops would need a "turnaround" rule in `vel()`.
