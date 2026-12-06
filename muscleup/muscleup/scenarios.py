@@ -188,7 +188,7 @@ def typewriter(sideways=0.0):
     sc.yunit = np.array([0, 0, 0, 0, 1, -1, 1, -1, 0, 0, 0], dtype=float)
     sc.shift(sideways)
     sc.sliders = [("sideways", "side to side, m", 0.0, SIDEWAYS_MAX, sideways)]
-    sc.about += f"  Amplitude {sideways:.2f}."
+    sc.about += f"  amplitude {sideways:.2f}."
     return sc
 
 ####   chicken dance pull up  ####
