@@ -1,8 +1,8 @@
 """Launch the final G1 muscle-up
 
    ros2 launch muscleup final.launch.py
-   ros2 launch muscleup final.launch.py case:=extend_low
-   ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz
+   ros2 launch muscleup final.launch.py case:=typewriter view:=muscleup.rviz
+   ros2 launch muscleup final.launch.py case:=chicken view:=muscleup.rviz
 
 This should start
   1) RVIZ, ready to view the robot
@@ -23,8 +23,8 @@ from launch.substitutions              import PathJoinSubstitution
 from launch_ros.actions                import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
-# case options passed as strings, '' is case default
-OPTIONS = ('target', 'dz', 'low', 'bottom', 'top', 'offset', 'spacing', 'sideways')
+# slider start values passed as strings, '' (not given) is the case default
+OPTIONS = ('bottom', 'top', 'offset', 'spacing', 'sideways')
 
 #
 # Generate the Launch Description

@@ -1,24 +1,25 @@
 '''ik.py
 
    whole body velocity ik for the g1 on the bar, written with the
-   lecture's formulas (Inverse Kinematics, Generalized Inverse, Set 7)
+   lecture's formulas (Inverse Kinematics, Generalized Inverse, Multiple
+   Kinematic Chains, Set 7)
 
-   joint command  qc = pelvis pose (pc, Rc) + 17 upper body joints, so
+   joint command  q_c = pelvis pose (p_c, R_c) + 29 joints; the ik solves
                   qcdot = [v_pelvis (3), w_pelvis (3), qdot_upper (17)], N = 23
-                  legs are in no task, they follow their joint goal
+                  (the legs are in no task, they stay at 0)
 
    primary p      grip: each hand's grip point (3) + palm axis along the
                   bar (2), plus a row holding any joint at its limit
    task t         the primary rows stacked with the torso (pelvis
                   position and orientation) and the waist held straight
-   joint goal     qgdot = lams (qgoal - q)                       (GI 3.3)
+   joint goal     qgdot = lams kgoal (qgoal - q)                 (GI 3.3)
 
-   secondary      qsdot = Jt# xrt + (I - Jt# Jt) qgdot          (GI 3)
+   secondary      qsdot = Jt# xrt + (I - Jt# Jt) qgdot           (GI 3)
    primary        qcdot = Jp# (xrp - Jp qsdot) + qsdot           (GI 3)
    damped inv     J#    = J^T (J J^T + gamma^2 I)^-1             (GI 1.5, J_Dinv)
    reference      xr    = xd_dot + lam e(t_k-1)                  (IK 3.2)
 
-   caps, for targets out of reach (lam e would grow without bound)
+   caps (ours, not from class), for targets out of reach
       emax   torso error used in xrt capped at 0.10 m / 0.10 rad
       vmax   qsdot scaled down so no joint or pelvis speed passes 2.5
 
@@ -45,7 +46,7 @@ class G1():
         self.dt     = dt
 
         # gains
-        self.lam    = 20.0      # task bandwidth, as hw5/hw6
+        self.lam    = 20.0      # task bandwidth, as the hw5/hw6 solutions
         self.lams   = 5.0       # joint goal bandwidth, as Set 7
         self.gamma  = 0.02      # primary (grip) damping
         self.gammat = 0.05      # task t damping, as Set 7 3(b)
@@ -87,7 +88,7 @@ class G1():
         return (p, self.Rc @ R, Jh)
 
     def fkin(self):
-        # both hands at the current command qc
+        # both hands at the current command q_c
         self.hands = {s: self.hand(s) for s in SIDES}
 
     def error(self, tg):
@@ -121,8 +122,8 @@ class G1():
         dq    = tg['qgoal'] - self.qc
         qgdot = np.concatenate((np.zeros(6), self.lams * self.kgoal * dq[IUP]))
 
-        # solve, a joint past its limit gets a primary row holding it on
-        # the limit, then solve again
+        # solve; a joint that would land past its limit gets a primary row
+        # holding it on the limit, then solve again
         lock = {}
         for _ in range(8):
             Jlim  = np.array([np.eye(N)[U[n]] for n in lock]).reshape(-1, N)
@@ -134,21 +135,18 @@ class G1():
             for (n, rate) in lock.items():
                 qcdot[U[n]] = rate
             qn  = self.qc[IUP] + self.dt * qcdot[6:]
-            new = {n: ((QHI[i] if qn[k] > QHI[i] else QLO[i]) - self.qc[i]) / self.dt
+            new = {n: ((QHI[k] if qn[k] > QHI[k] else QLO[k]) - self.qc[i]) / self.dt
                    for (k, (n, i)) in enumerate(zip(UPPER, IUP))
-                   if n not in lock and not (QLO[i] - 1e-9 <= qn[k] <= QHI[i] + 1e-9)}
+                   if n not in lock and not (QLO[k] - 1e-9 <= qn[k] <= QHI[k] + 1e-9)}
             if not new:
                 break
             lock.update(new)
 
-        # qdot = [v, w, 29 joints], legs follow their joint goal clipped to limits
+        # qdot = [v, w, 29 joints], legs 0
         qdot = np.concatenate((qcdot[0:6], np.zeros(len(JOINTS))))
-        qdot[[6 + i for i in IUP]]  = qcdot[6:]
-        qdot[[6 + i for i in ILEG]] = np.clip(self.lams * dq[ILEG],
-                                              (QLO[ILEG] - self.qc[ILEG]) / self.dt,
-                                              (QHI[ILEG] - self.qc[ILEG]) / self.dt)
+        qdot[[6 + i for i in IUP]] = qcdot[6:]
 
-        # integrate qc(t_k) = qc(t_k-1) + dt qcdot, pelvis rotates about w
+        # integrate q_c(t_k) = q_c(t_k-1) + dt qcdot, pelvis rotates about w
         (v, w)  = (qdot[0:3], qdot[3:6])
         self.pc = self.pc + self.dt * v
         if np.linalg.norm(w) > 1e-12:

@@ -1,15 +1,15 @@
 '''node.py
 
-   runs any test case from scenarios.py live in rviz, a slider window
-   opens for the cases that list sliders: muscleup (bottom and top
-   heights, bar offset, hand spacing) and typewriter (side-to-side
-   amplitude)
+   runs one of the three demo cases from scenarios.py live in rviz, at
+   100 hz: muscleup (default), typewriter, chicken.  A slider window opens
+   for the cases that list sliders: muscleup (bottom and top heights, bar
+   offset, hand spacing) and typewriter (side-to-side amplitude)
 
    world frame: x forward (the way the robot faces), y to the robot's
    left (along the bar), z up
 
    Node:        /muscleup
-   Parameters:  case target dz low bottom top offset spacing sideways
+   Parameters:  case, bottom top offset spacing (muscleup), sideways (typewriter)
    Publish:     /joint_states                   sensor_msgs/JointState
                 /pose                           geometry_msgs/PoseStamped
                 /twist                          geometry_msgs/TwistStamped
@@ -38,7 +38,8 @@ from muscleup.robot             import *
 from muscleup.ik                import G1
 from muscleup.scenarios         import reach_limits, make
 
-OPTIONS = ('target', 'dz', 'low', 'bottom', 'top', 'offset', 'spacing', 'sideways')
+# slider start values a case can take, '' (not given) is the case default
+OPTIONS = ('bottom', 'top', 'offset', 'spacing', 'sideways')
 
 # slider rate limit, every slider, m/s
 RATE = 0.3
@@ -48,7 +49,7 @@ RATE = 0.3
 Y_MISS = 0.03
 
 def parse(given):
-    # {'target': '-1.0'} -> {'target': -1.0}, every option is a number
+    # {'bottom': '-1.0'} -> {'bottom': -1.0}, every option is a number
     return {k: float(v) for (k, v) in given.items()}
 
 def first_limit(locked, seen, straight, t):

@@ -64,7 +64,7 @@ ros2 launch muscleup final.launch.py
 ```
 
 By default the arms are as straight as they can get while still in range:
-the hang is at −0.78 and the support at +0.19 (elbows about 0.96 / 1.05 rad,
+the hang is at −0.78 and the support at +0.19 (elbows about 0.95 / 1.05 rad,
 torso within about 17 mm).
 
 A **slider window** opens with four sliders:
@@ -108,56 +108,32 @@ three times (shoulder roll 0.20 ↔ 1.2 rad), then lowers (12.5 s loop).
 While it flaps, the hands and the body stay fixed: only each arm's 7th
 degree of freedom (the elbow's swivel circle) moves.
 
-## Archive
+## 4. Other options
 
-Other cases and options. We don't expect to need them, but they still work.
-
-**Start the sliders somewhere else:**
+**Start the sliders somewhere else** (also the backup if a slider
+misbehaves during the demo: each of these starts already out of reach):
 ```bash
-ros2 launch muscleup final.launch.py bottom:=-0.9 top:=0.25 offset:=0.2 spacing:=0.6
+ros2 launch muscleup final.launch.py bottom:=-0.95                      # too low
 ```
 ```bash
-ros2 launch muscleup final.launch.py case:=typewriter sideways:=0.15 view:=muscleup.rviz
-```
-
-**Straight arms at the bottom**: bent hang → full extension → asked to go
-lower → back in range → pull-up (`target`: pelvis height):
-```bash
-ros2 launch muscleup final.launch.py case:=extend_low
+ros2 launch muscleup final.launch.py top:=0.35                          # too high
 ```
 ```bash
-ros2 launch muscleup final.launch.py case:=extend_low target:=-1.5
-```
-
-**Straight arms at the top**: support → pushed up past lockout → back → lower:
-```bash
-ros2 launch muscleup final.launch.py case:=extend_high
+ros2 launch muscleup final.launch.py offset:=0.2 view:=muscleup.rviz    # uneven bars
 ```
 ```bash
-ros2 launch muscleup final.launch.py case:=extend_high target:=0.5
-```
-
-**Two bars at different heights**, one hand on each (`dz`: how much higher
-the right bar is):
-```bash
-ros2 launch muscleup final.launch.py case:=uneven dz:=0.35 view:=muscleup.rviz
-```
-
-**Asymmetric grips**: which arm runs out of reach first (`dz`, `low`):
-```bash
-ros2 launch muscleup final.launch.py case:=asym view:=muscleup.rviz
+ros2 launch muscleup final.launch.py case:=typewriter sideways:=0.2 view:=muscleup.rviz
 ```
 
 **All options**:
 
 | Option | Cases | Meaning |
 |---|---|---|
-| `case` | all | muscleup (default), typewriter, chicken, extend_low, extend_high, uneven, asym |
+| `case` | all | muscleup (default), typewriter, chicken |
 | `view` | all | `muscleup_side.rviz` (default, side view) or `muscleup.rviz` (front view) |
-| `bottom`, `top` | muscleup | hang / support pelvis height, rel. bar |
-| `offset` | muscleup | right bar minus left bar height, ±0.40 |
-| `spacing` | muscleup | distance between the hands, 0.25 to 0.85 |
-| `sideways` | typewriter | side-to-side amplitude, 0 to 0.40 |
-| `target` | extend_low, extend_high | pelvis height asked for |
-| `dz` | uneven, asym | how much higher the right grip is |
-| `low` | asym | the pelvis height in the last phase |
+| `bottom`, `top` | muscleup | hang / support pelvis height, rel. bar (start −0.78 / +0.19) |
+| `offset` | muscleup | right bar minus left bar height, ±0.40 (start 0) |
+| `spacing` | muscleup | distance between the hands, 0.25 to 0.85 (start 0.44) |
+| `sideways` | typewriter | side-to-side amplitude, 0 to 0.40 (start 0) |
+
+A case ignores options it doesn't take.
