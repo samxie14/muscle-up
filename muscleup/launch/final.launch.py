@@ -45,8 +45,8 @@ def generate_launch_description():
     # PREPARE THE LAUNCH ELEMENTS
 
     # launch arguments
-    args  = [DeclareLaunchArgument('case', default_value='muscleup'),
-             DeclareLaunchArgument('view', default_value='muscleup_side.rviz')]
+    args = [DeclareLaunchArgument('case', default_value='muscleup'),
+            DeclareLaunchArgument('view', default_value='muscleup_side.rviz')]
     args += [DeclareLaunchArgument(k, default_value='') for k in OPTIONS]
 
     # Configure a node for the robot_state_publisher.

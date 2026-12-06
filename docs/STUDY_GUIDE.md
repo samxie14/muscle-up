@@ -347,14 +347,14 @@ kinematics at the new `q_c`) and `error(target)`, storing
 ### 8.2 The code
 
 ```python
-GRIPAXIS = {'left': -nz(), 'right': nz()}   # robot.py: palm axis that lies along the bar
-PERP     = np.vstack((nx(), nz()))          # [[1,0,0],[0,0,1]]: keep world x and z rows
+GRIPAXIS = {"left": -nz(), "right": nz()}   # robot.py: palm axis that lies along the bar
+PERP = np.vstack((nx(), nz()))              # [[1,0,0],[0,0,1]]: keep world x and z rows
 
 # ik.py step(): the rows
 Jgrip = np.vstack([np.vstack((Jh[0:3], PERP @ Jh[3:6])) for (_, _, Jh) in self.hands.values()])
 
 # ik.py error(): the error, stored for the next tick
-egrip = [np.concatenate((ep(tg['hand'][s], p), PERP @ cross(R @ GRIPAXIS[s], ny())))
+egrip = [np.concatenate((ep(tg["hand"][s], p), PERP @ cross(R @ GRIPAXIS[s], ny())))
          for (s, (p, R, _)) in self.hands.items()]
 ```
 
@@ -711,37 +711,37 @@ The caps only act when something is out of reach, so we keep Set 7's 0.05.
 `G1.step(tg)` in `ik.py`, slightly simplified:
 
 ```python
-lam = lam or self.lam                                     # 20, or 1/dt during Newton–Raphson
+lam = lam or self.lam                                 # 20, or 1/dt during Newton–Raphson
 
 # primary: grip rows, Jacobian from fkin() and error stored last tick
-Jgrip  = [Jh[0:3]; PERP @ Jh[3:6]]  per hand              # 10 x 23
-xrgrip = [vhand; 0; 0] per hand + lam * err['grip']       # IK 3.2
+Jgrip = [Jh[0:3]; PERP @ Jh[3:6]]  per hand           # 10 x 23
+xrgrip = [vhand; 0; 0] per hand + lam * err["grip"]   # IK 3.2
 
 # torso: pelvis position and orientation, error capped
-et     = cap(err['torso'], emax)                          # §13.1
-Jtor   = eye(6, N)
-xrtor  = [vd; wd] + lam * et
+et = cap(err["torso"], emax)                          # §13.1
+Jtor = eye(6, N)
+xrtor = [vd; wd] + lam * et
 
 # waist straight: 3 extra rows (Set 7 2(b))
-Jwst   = eye(N)[waist columns]
-xrwst  = lam * (0 - q_waist)
+Jwst = eye(N)[waist columns]
+xrwst = lam * (0 - q_waist)
 
 # joint goal (GI 3.3), upper body only
-qgdot  = [0]*6 + lams * kgoal * (qgoal - qc)[upper body]
+qgdot = [0]*6 + lams * kgoal * (qgoal - qc)[upper body]
 
 # solve; a joint landing past a limit gets a primary row; solve again (≤ 8 times)
 lock = {}
 repeat:
     Jp, xrp = [Jgrip; Jlim], [xrgrip; lock rates]
     Jt, xrt = [Jp; Jtor; Jwst], [xrp; xrtor; xrwst]
-    qcdot   = solve(Jp, xrp, Jt, xrt, qgdot)              # §10.2
+    qcdot = solve(Jp, xrp, Jt, xrt, qgdot)            # §10.2
     qcdot[locked] = lock rates
     new joints past a limit → add to lock, else stop
 
 # 35-long qdot: [v, w, 29 joints], legs 0
 # integrate q_c(t_k) = q_c(t_k-1) + dt qcdot
 pc += dt * v
-Rc  = Rotn(w/|w|, |w| dt) @ Rc                            # exact rotation about w
+Rc = Rotn(w/|w|, |w| dt) @ Rc                         # exact rotation about w
 qc += dt * qdot[6:]
 
 # forward kinematics and error for the next tick (IK 5, steps 6–8)
@@ -1298,12 +1298,12 @@ easily. Yanking bottom from −0.78 to −1.2 takes 1.4 s *(hand calc:
 ### 19.4 The readout: red or green
 
 ```python
-out_of_reach = any('elbow' in n for n in out['locked'])      # an elbow is on its 1.30 lock row
-cmd = tg['pd'][2] - PBAR[2]                                   # commanded pelvis z, rel. the bar
-if 'bottom' in self.knobs:                                    # muscle-up window
+out_of_reach = any("elbow" in n for n in out["locked"])      # an elbow is on its 1.30 lock row
+cmd = tg["pd"][2] - PBAR[2]                                   # commanded pelvis z, rel. the bar
+if "bottom" in self.knobs:                                    # muscle-up window
     (lo, hi) = reach_limits(spacing, offset)                  # −0.80 / +0.21 at the defaults
     out_of_reach = out_of_reach or not (lo <= cmd <= hi)
-if 'sideways' in self.knobs:                                  # typewriter window
+if "sideways" in self.knobs:                                  # typewriter window
     out_of_reach = out_of_reach or abs(pc_y - pd_y) > Y_MISS  # misses sideways by > 3 cm
 ```
 
