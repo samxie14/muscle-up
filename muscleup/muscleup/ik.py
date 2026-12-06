@@ -15,7 +15,7 @@
    joint goal     qgdot = lams kgoal (qgoal - q)                 (GI 3.3)
 
    secondary      qsdot = Jt# xrt + (I - Jt# Jt) qgdot           (GI 3)
-   primary        qcdot = Jp# (xrp - Jp qsdot) + qsdot           (GI 3)
+   primary        qcdot = Jp# xrp + (I - Jp# Jp) qsdot           (GI 3)
    damped inv     J#    = J^T (J J^T + gamma^2 I)^-1             (GI 1.5, J_Dinv)
    reference      xr    = xd_dot + lam e(t_k-1)                  (IK 3.2)
 
@@ -168,5 +168,6 @@ class G1():
         if fast > self.vmax:
             qsdot = qsdot * self.vmax / fast
 
-        # primary: correct the grip, qcdot = Jp# (xrp - Jp qsdot) + qsdot
-        return dinv(Jp, self.gamma) @ (xrp - Jp @ qsdot) + qsdot
+        # primary: grip, with qsdot in its null space
+        Jpinv = dinv(Jp, self.gamma)
+        return Jpinv @ xrp + (np.eye(N) - Jpinv @ Jp) @ qsdot

@@ -2,9 +2,7 @@
 
 How every piece of the final code works, with every formula and number
 explained, so either of us can walk through any part of it when quizzed.
-It describes **only the current code** in `muscleup/`. The one place that
-mentions earlier versions is clearly marked (§23 Q41, "What changed since
-update 2?").
+It describes **only the current code** in `muscleup/`.
 
 Notation follows the lecture notes: Inverse Kinematics (**IK**),
 Generalized Inverse (**GI**), Multiple Kinematic Chains (**MKC**),
@@ -207,8 +205,8 @@ goal (§11) picks them.
 
 ## 5. Forward kinematics: `KinematicChain`
 
-`KinematicChain.py` is our HW5 code (the same as the hw5 solution up to two
-cosmetic edits). One chain per hand: `pelvis → waist (3) → arm (7) → palm`.
+`KinematicChain.py` is the HW5 code, line for line the same as the hw5
+solution (`KinematicChainSol.py`). One chain per hand: `pelvis → waist (3) → arm (7) → palm`.
 The waist is shared by both chains.
 
 **Building the chain (`parse_HTML`).** Start at the tip frame (the palm)
@@ -454,37 +452,48 @@ the torso lags up to 17 mm there (§18.1).
 GI §3: a primary task `(J_p, ẋ_p)` and any secondary joint velocity:
 
 ```
-q̇ = J_p† ẋ_p + (I − J_p† J_p) q̇_secondary  =  J_p† (ẋ_p − J_p q̇_secondary) + q̇_secondary
+q̇ = J_p† ẋ_p + (I − J_p† J_p) q̇_secondary
 ```
 
-Same thing, two forms. The second reads: do the secondary motion, then add
-the smallest correction that fixes what it did to the primary.
-`I − J_p† J_p` projects onto the motions that leave the primary alone.
+* `J_p† ẋ_p`: the smallest joint velocity that does the primary task.
+* `I − J_p† J_p`: the **null-space projector**. It keeps only the part of
+  `q̇_secondary` that leaves the primary alone (`J_p (I − J_p† J_p) ≈ 0`).
 
 ### 10.2 Our two lines (`G1.solve()`)
 
 ```
 q̇_s = J_t† ẋ_rt + (I − J_t† J_t) q̇_goal          secondary: all 19+ rows, joint goal in what's left
 q̇_s ← q̇_s · min(1, vmax / fastest(q̇_s))          speed cap (§13)
-q̇_c = J_p† (ẋ_rp − J_p q̇_s) + q̇_s                 primary correction
+q̇_c = J_p† ẋ_rp + (I − J_p† J_p) q̇_s              primary: the grip, q̇_s in its null space
 ```
 
-Both lines are GI §3. The first uses task t as its "primary" and the joint
-goal (GI §3.3) as its secondary. The second uses the grip (+ limits) as the
-primary and `q̇_s` as the secondary. Nesting the formula twice is ours.
+```python
+Jtinv = dinv(Jt, self.gammat)
+qsdot = Jtinv @ xrt + (np.eye(N) - Jtinv @ Jt) @ qgdot
+...                                                   # speed cap
+Jpinv = dinv(Jp, self.gamma)
+return Jpinv @ xrp + (np.eye(N) - Jpinv @ Jp) @ qsdot
+```
+
+Both lines are the same GI §3 formula. The first uses task t as its
+"primary" and the joint goal (GI §3.3) as its secondary. The second uses the
+grip (+ limits) as the primary and `q̇_s` as the secondary. Nesting the
+formula twice is ours. We call the second line the **primary correction**:
+it keeps whatever of `q̇_s` doesn't disturb the grip, and replaces the rest
+with what the grip needs.
 
 ### 10.3 Why it works
 
 * **Everything reachable** (the normal motion): task t contains the grip
-  rows, so `q̇_s` already meets them; `J_p q̇_s ≈ ẋ_rp`, the correction is
-  ≈ 0, and `q̇_c ≈ q̇_s`. The IK is just "meet all rows, joint goal in the
-  rest".
+  rows, so `q̇_s` already meets them (`J_p q̇_s ≈ ẋ_rp`). Then
+  `J_p† ẋ_rp ≈ J_p† J_p q̇_s`, the two terms that differ from `q̇_s` cancel,
+  and `q̇_c ≈ q̇_s`. The IK is just "meet all rows, joint goal in the rest".
 * **Torso out of reach:** `J_t` asks for the impossible (hands on the bar
   *and* the pelvis lower than the arms reach). Damped least squares trades
-  the rows off, so `q̇_s` alone would let the hands drift. The correction
-  undoes that:
+  the rows off, so `q̇_s` alone would let the hands drift. The primary line
+  removes that drift: multiply it by `J_p`,
   ```
-  J_p q̇_c = J_p J_p† (ẋ_rp − J_p q̇_s) + J_p q̇_s ≈ ẋ_rp        (J_p J_p† ≈ I since γ_p is small)
+  J_p q̇_c = J_p J_p† ẋ_rp + (J_p − J_p J_p† J_p) q̇_s ≈ ẋ_rp + 0        (J_p J_p† ≈ I since γ_p is small)
   ```
   The grip is met every tick and the shortfall lands on the torso.
   Measured with the pelvis commanded to −0.95 (17 cm below straight-arm
@@ -1412,7 +1421,7 @@ correct the grip: the lecture's primary/secondary formula, twice.**
    `ẋ_d + λe` from last tick's error; the torso error capped at 0.10.
 2. Secondary: `q̇_s = J_t†ẋ_rt + (I − J_t†J_t)q̇_goal`, damped.
 3. Scale `q̇_s` down if anything is faster than 2.5.
-4. Primary: `q̇_c = J_p†(ẋ_rp − J_p q̇_s) + q̇_s`.
+4. Primary: `q̇_c = J_p†ẋ_rp + (I − J_p†J_p)q̇_s`.
 5. If a joint would pass its limit, add a primary row holding it there and
    solve again.
 6. Integrate the pelvis position, its rotation (exact, about ω) and the
@@ -1490,7 +1499,7 @@ reach is handled the same way as everywhere else.
 **Primary and secondary**
 
 13. *Write the formulas.* `q̇_s = J_t†ẋ_rt + (I − J_t†J_t)q̇_goal`, then
-    `q̇_c = J_p†(ẋ_rp − J_p q̇_s) + q̇_s`.
+    `q̇_c = J_p†ẋ_rp + (I − J_p†J_p)q̇_s`.
 14. *What's in the primary?* 10 grip rows + a row per joint that would
     cross a limit this step.
 15. *What does `I − J_t†J_t` mean physically?* Motions that change none of
@@ -1551,24 +1560,6 @@ reach is handled the same way as everywhere else.
     2.4 cm of the bar's vertical plane; the hands can roll, so they couldn't
     hold an off-center body.
 40. *What's missing?* Dynamics, torques, collisions, finger contact.
-
-**History** (the one place earlier versions come up)
-
-41. *What changed since update 2?* Four things. (1) The waypoints were
-    re-chosen for balance: update 2's put the center of mass up to 19 cm
-    behind the bar. (2) The shoulder-roll goal tucks the elbows: update 2's
-    elbows drifted into a chicken wing, with a shoulder roll near its limit.
-    (3) Joint limits went from lowest priority to primary rows, and the
-    elbow stops at 1.30. (4) The weighted pseudo-inverse and three-level
-    priority (not taught) were replaced by the lecture's primary +
-    secondary with damped inverses and waist rows. The caps, the bend and
-    wrist goals and the sliders were added for the out-of-reach tests.
-42. *Could you just set joint angles by hand at keyframes?* You could make
-    each keyframe look right, but joint-space interpolation between them
-    doesn't keep both hands on the bar (the HW5 P3 lesson). Tested once on
-    update 2's motion: even the IK's own joint angles as keyframes let the
-    second hand come about 8 cm off between keyframes. Something has to
-    enforce the grip every tick, which is what the IK does.
 
 ---
 

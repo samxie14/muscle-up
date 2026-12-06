@@ -11,7 +11,7 @@ It has four parts:
 2. **Same math, written differently**: equivalent, but you should be able to say why.
 3. **Ours, not from class**: review these. Each one is something the
    instructor could ask "where did that come from?" about.
-4. **Things noticed, not changed**: small issues to decide on.
+4. **Known small issues**: limitations of the current code, none visible in RViz.
 
 ---
 
@@ -23,11 +23,12 @@ It has four parts:
 | Error functions `ep(p_d, p)`, `eR(R_d, R)` | `G1.error()` | IK §4, §7; `TransformHelpers` |
 | Damped inverse `J†= Jᵀ(JJᵀ + γ²I)⁻¹` | `dinv()` in `ik.py` | GI §1.5, §2.5; Set 7 3(b) code is the same line |
 | γ_t = 0.05 on the task with the singularity | `self.gammat` | Set 7 3(b) |
+| Primary + secondary, `q̇ = J_p†ẋ_p + (I − J_p†J_p)q̇_s`, written in this form for both our solves | `solve()` in `ik.py` | GI §3; Set 7 used the same form |
 | Joint goal as the secondary task, `q̇_s = λ_s(q_goal − q)`, λ_s = 5 | `qgdot` in `step()` | GI §3.3; Set 7 2(c) (joint centering, λ_s = 5) |
 | "Keep the elbow bent" secondary task | elbow goal 0 rad (`ELBOW_BENT`) | Set 7 3(c) (elbow secondary task) |
 | An extra task row on a joint combination, reference `λ(0 − J_row q)` | waist rows `xrwst = λ(0 − q_waist)` | Set 7 2(b) (`J7` row, `λ(0 − J7 q)`) |
 | One kinematic chain per branch from a common root, expanded to full-size Jacobians with zero columns | `CHAIN`, `hand()` placing columns with `U[...]` | MKC §3 Step 1 and §4 code |
-| `KinematicChain` (parse the URDF tip→base, `fkin` walking the steps, `Jv = n × (p_tip − p_i)`, `Jw = n`) | `KinematicChain.py` | hw5 `KinematicChainSol.py` (see 2.1 for the only differences) |
+| `KinematicChain` (parse the URDF tip→base, `fkin` walking the steps, `Jv = n × (p_tip − p_i)`, `Jw = n`) | `KinematicChain.py` | hw5 `KinematicChainSol.py`: identical, line for line (only the file name in the docstring differs) |
 | Cubic spline segments `spline(t, T, p0, pf, v0, vf)` | `Scenario.curve()` | Traj §2.3; `TrajectoryUtils` |
 | Orientation path from single-axis rotations, `ω_d` from the rotation's axis | `Rd = Roty(pitch)`, `wd = ŷ·pitch_dot` | IK §6.2 |
 | Node skeleton: 100 Hz timer, `t` starts at −dt, wait for a `/joint_states` subscriber, publish `/joint_states`, `/pose`, `/twist` with a `world` header, a TF broadcaster | `FinalNode` in `node.py` | hw5/hw6 solution nodes |
@@ -38,25 +39,18 @@ It has four parts:
 
 ## 2. Same math, written differently
 
-1. **`KinematicChain.py` vs `KinematicChainSol.py`.** Two cosmetic edits:
-   `T = T @ Tshift @ T_from_Rp(...)` on one line instead of two, and
-   `vzero()` instead of `np.zeros(3)`. Identical results.
-2. **The primary + secondary formula.** GI §3 gives two equal forms:
-   `q̇ = J_p†v_p + (I − J_p†J_p)q̇_s` and `q̇ = J_p†(v_p − J_p q̇_s) + q̇_s`.
-   Set 7 used the first. Our **primary correction** uses the second, and our
-   **secondary** uses the first. Expanding either gives the other.
-3. **Joint goal gain per joint.** GI §3.3 has one λ_s. We multiply it per
+1. **Joint goal gain per joint.** GI §3.3 has one λ_s. We multiply it per
    joint (`kgoal`: shoulder roll ×3, shoulder yaw ×1, elbow ×0.1, shoulder
    pitch ×0, wrists and waist ×1). That is the same as a different λ_s per
    joint. Set 7 3(c) did the same thing in its simplest form: a gain on one
    joint and 0 on the rest.
-4. **The pelvis columns of the hand Jacobian**, `[I, −[p_hand − p_pelvis]×]`
+2. **The pelvis columns of the hand Jacobian**, `[I, −[p_hand − p_pelvis]×]`
    for v and `[0, I]` for ω. This is the rigid-body velocity formula
    MKC §3 Step 2 uses to combine chains (`v = v_o + ω × r`), applied with the
    pelvis as the moving frame.
-5. **The grip-point offset**, `Jv_grip = Jv − [r]× Jw`. This is the same
+3. **The grip-point offset**, `Jv_grip = Jv − [r]× Jw`. This is the same
    formula again, for a point fixed in the palm frame: `v_point = v_palm + ω × r`.
-6. **Velocity published.** hw solutions publish `qcdot`. We publish the
+4. **Velocity published.** hw solutions publish `qcdot`. We publish the
    joint part of `qdot`, the same thing with the legs (always 0) included.
 
 ---
@@ -79,7 +73,7 @@ Ordered from most to least likely to be asked about.
 | 10 | **Newton–Raphson by reusing the IK step** with λ = 1/dt and zero desired velocity, a fixed 300 iterations. IK §1 uses `J⁻¹` and iterates until ‖e‖ < 1e-6. | `G1.__init__` | Ours is damped and also runs the caps, the joint goal and the limit rows, so each iteration is not a pure `J⁻¹e` step. Measured: the grips end within 7.5 µm (never below 1e-6 because of the damping), and the torso 3.4 mm from its target. The pelvis is an unknown too, so it moves a little. Good enough as a start. |
 | 11 | **Pelvis orientation integration** `R_c ← Rotn(ω/‖ω‖, ‖ω‖dt) R_c`. The notes only integrate joint angles. | `step()` | Exact for a constant ω over the step, and keeps `R_c` orthonormal. `R + dt[ω]×R` would drift. |
 | 12 | **λ = 20.** IK §3.2 says λ ≈ 0.1/dt = 10 at 100 Hz, and your Set 7 used 10. | `self.lam` | The hw5/hw6 *solutions* use 20 (`self.lam = 20`). Either is defensible: 20 gives a 50 ms time constant. |
-| 13 | **Waist held with task rows**, not with a weighted inverse. | `step()` | Weighted inverses weren't taught. Update 2 used one; the final replaced it with Set 7 2(b)-style rows. |
+| 13 | **Waist held with task rows**, not with a weighted inverse. | `step()` | Weighted inverses weren't taught; Set 7 2(b)'s extra task rows were, and they do the job. |
 | 14 | **Slider feedforward**: the slider's own rate is added to `ẋ_d` (hand velocities for bar offset and spacing, pelvis y for the typewriter). | `Scenario.target()` | It's just `ẋ_d` for a target that moves. Without it, a bar moving at 0.3 m/s would be trailed by `0.3/λ` = 15 mm *(hand calc)*. |
 | 15 | **Slider window and its 0.3 m/s rate limit** (Tk in its own thread). | `Sliders`, `FinalNode.update()` | Not class material at all. A slider can jump 0.5 m in one mouse move. Without the limit, every slider jumped to its extreme throws the hands 58 cm off at 223 rad/s. |
 | 16 | **The fingers are published at fixed angles** and never solved for. | `FINGERS` in `robot.py` | `robot_state_publisher` only draws links whose joints it gets. The grip point sits on the bar's axis, so fixed fingers stay wrapped at any roll. |
@@ -88,40 +82,22 @@ Ordered from most to least likely to be asked about.
 
 ---
 
-## 4. Things noticed, not changed
+## 4. Known small issues
 
-Decide whether any of these is worth touching before the demo. None is a
-bug that shows in RViz.
+Limitations of the current code worth knowing if asked. None is a bug that
+shows in RViz.
 
 1. **The typewriter's first and last side keyframes aren't stops.** The
    average-velocity rule gives the first +A knot (t = 5.0) and the last −A
    knot (t = 9.5) a nonzero velocity, because their neighbors are 0 and ∓A.
    So the spline passes the side slightly before turning: peak 0.2022 m for
    A = 0.20, a 1.1 % overshoot. The middle two sides are true stops. Making
-   them all stops would need a "turnaround" rule in `vel()`. Not worth it
-   unless asked.
+   them all stops would need a "turnaround" rule in `vel()`.
 2. **Rate overwrite for locked joints happens after the primary
    correction** (§3 item 4). For that tick the grip rows are met with the
    solved rate, not the overwritten one. The difference is tiny (the lock
    row is in the damped primary with γ_p = 0.02): measured grip error stays
    ≤ 1.4 mm in the worst slider test.
-3. **λ = 20 vs the notes' 10** (§3 item 12). Changing it would change every
-   measured number, so it was left alone.
+3. **λ = 20 vs the notes' 10** (§3 item 12). Either works; every
+   measured number in the docs is with 20.
 
----
-
-## 5. What this cleanup pass removed
-
-The code changes were checked offline: six runs (default muscle-up, start
-options, slider drags, typewriter with and without a drag, chicken) give
-**bitwise identical** joint, pelvis and velocity histories before and after.
-
-| Removed | Why it was dead |
-|---|---|
-| Cases `extend_low`, `extend_high`, `uneven`, `asym`, and their launch options `target`, `dz`, `low` | `commands.md` already filed them under "Archive: we don't expect to need them". The demo-1 sliders now cover each one: *bottom* past −0.80, *top* past +0.21, *bar offset*, and offset + spacing for asymmetric grips. |
-| Keyframe fields `roll`, `yaw`, `hip`, `knee` | Every remaining keyframe had them at 0. The torso orientation is now just `Roty(pitch)`, and the torso task still holds all 6 pelvis components (roll and yaw at 0). |
-| The legs' joint-goal tracking and their limits | The legs start at 0 with goal 0, so they never moved. They are now simply published at 0. |
-| `**kw` on every case function | `make()` filtered it out anyway, so it never carried anything. |
-| A duplicate knot at t = 10.0 in `chicken` | The zero-length segment was never evaluated. |
-| `vel()` returning `len(FIELDS)` zeros for the 1-column typewriter pattern | It worked only through numpy broadcasting. It now returns as many zeros as the matrix has columns. |
-| Plots `plot_extend_low.png`, `plot_extend_high.png` | Deleted: recorded on the removed cases. `plot_all_sliders.png` shows the same behavior with the sliders. |

@@ -17,6 +17,7 @@
 
       Compute the forward kinematics and return the results.
 
+
    Node:        As called
    Subscribe:   /robot_description      std_msgs/String
 
@@ -34,6 +35,7 @@ from urdf_parser_py.urdf        import Robot
 # Grab the Utilities
 from utils.TransformHelpers     import *
 
+
 ######################################################################
 #################  HELPER CODE - FEEL FREE TO SKIP  ##################
 ######################################################################
@@ -49,6 +51,7 @@ def info(node, string):
 def error(node, string):
     node.get_logger().error("KinematicChain: " + string)
     raise Exception(string)
+
 
 #
 #   Helper Function: Read URDF's HTML from /robot_description
@@ -81,6 +84,7 @@ def read_HTML(node):
     # Destroy the subscriber and return the html!
     node.destroy_subscription(sub)
     return html
+
 
 #
 #   Helper Function: Parse HTML into the kinematic chain steps
@@ -151,6 +155,7 @@ def parse_HTML(node, html, baseframe, tipframe):
     # Return the chain.
     return chain
 
+
 ######################################################################
 ############################  MAIN CODE  #############################
 ######################################################################
@@ -212,6 +217,7 @@ class URDFStep():
             f"{prefix}nlocal  {str(self.nlocal)}\n" +
             f"{prefix}dof     {str(self.dof)}\n")
 
+
 #
 #   Kinematic Chain Object
 #
@@ -256,10 +262,12 @@ class KinematicChain():
             error(node, "Chain does not match the expected names: " +
                   str(expectedjointnames))
 
+
     # Report the details of the chain (of each step).
     def report(self):
         info(self.node, ("The chain steps are:\n" +
                          "".join(str(step) for step in self.chain)))
+
 
     # Compute the forward kinematics!
     def fkin(self, q):
@@ -282,17 +290,16 @@ class KinematicChain():
         # We walk the chain, one URDF step at a time, adjusting T as we
         # go.  Each step could be a fixed or active URDF joint.
         for step in self.chain:
-
             # Take action based on the joint type: Move the transform T
             # up the kinematic chain (remaining w.r.t. the base frame).
             if step.type is JointType.REVOLUTE:
                 # Revolute is a shift followed by a rotation:
-                T = T @ step.Tshift @ T_from_Rp(Rotn(step.nlocal, q[step.dof]), pzero())
-
+                T = T @ step.Tshift
+                T = T @ T_from_Rp(Rotn(step.nlocal, q[step.dof]), pzero())
             elif step.type is JointType.LINEAR:
                 # Linear is a shift followed by a translation:
-                T = T @ step.Tshift @ T_from_Rp(Reye(), step.nlocal * q[step.dof])
-
+                T = T @ step.Tshift
+                T = T @ T_from_Rp(Reye(), step.nlocal * q[step.dof])
             else:
                 # Fixed is only a shift.
                 T = T @ step.Tshift
@@ -313,18 +320,16 @@ class KinematicChain():
         Jv = np.zeros((3,self.dofs))
         Jw = np.zeros((3,self.dofs))
         for i in range(self.dofs):
-
             # Fill in the appropriate Jacobian column based on the
             # type.  The Jacobian (like the data) is w.r.t. the base.
             if type[i] is JointType.REVOLUTE:
                 # Revolute is a rotation:
                 Jv[:,i] = cross(n[i], ptip - p[i])
                 Jw[:,i] = n[i]
-
             elif type[i] is JointType.LINEAR:
                 # Linear is a translation:
                 Jv[:,i] = n[i]
-                Jw[:,i] = vzero()
+                Jw[:,i] = np.zeros(3)
 
         # Return the info
         return (ptip, Rtip, Jv, Jw)

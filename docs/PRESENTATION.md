@@ -145,7 +145,7 @@ lag); ours are numeric versions of the same things (§20).
 * **The solve: the lecture's GI §3 formula, used twice:**
   ```
   q̇_s = J_t† ẋ_rt + (I − J_t† J_t) q̇_goal        everything, joint goal in what's left
-  q̇_c = J_p† (ẋ_rp − J_p q̇_s) + q̇_s              then correct the grip
+  q̇_c = J_p† ẋ_rp + (I − J_p† J_p) q̇_s           then the grip, q̇_s in its null space
   ```
   with damped inverses (GI §1.5). When everything is reachable the
   correction is ≈ 0. When it isn't, **the hands win and the torso gives**.
@@ -383,9 +383,3 @@ dynamics and swinging, collisions with the bar, finger contact.
 
 **If asked what we'd do next:** add a torque check per pose (static
 gravity torques `Jᵀ F`), and a quintic spline for continuous acceleration.
-
-**If asked "what changed since update 2?"** Balanced waypoints, tucked
-elbows, joint limits as primary rows with the elbow lock, and the
-lecture's primary/secondary with damping in place of a weighted
-pseudo-inverse; then the caps and sliders for the out-of-reach tests
-(§23 Q41).
