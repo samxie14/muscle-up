@@ -19,8 +19,8 @@
 """
 import numpy as np
 
-from utils.TransformHelpers     import *
-from muscleup.robot             import *
+from utils.TransformHelpers import *
+from muscleup.robot import *
 
 # joint goal gains, multiply lams per joint (Set 7 3(c) used one joint only)
 KROLL = 3.0       # shoulder roll, keeps elbows tucked

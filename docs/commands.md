@@ -77,10 +77,11 @@ A **slider window** opens with four sliders:
   0.85, default 0.44).
 
 Drag Bottom below −0.80 (too low: arms straight) and Top above +0.21 (too
-high: arms locked out) to test both limits in one motion. The window shows
-the commanded and actual height, and how far short the torso stops. Drag them
-back (or press *reset to start*) and the motion recovers. The sliders
-move the target at 0.3 m/s, so dragging never makes it jump.
+high: arms locked out) to test both limits in one motion. When an arm goes
+straight the terminal prints "arm straight (elbow at the lockout): out of
+reach". Drag them back (or press *reset to start*) and the motion
+recovers. The sliders move the target at 0.3 m/s, so dragging never makes
+it jump.
 
 ### Demo 2: the typewriter (side to side in the pull-up)
 
@@ -92,10 +93,8 @@ The robot hangs with straight arms, pulls up, moves side to side along the
 bar twice (left, right, left, right), comes back to the middle and lowers
 (13 s loop). Its own slider window has one slider, *side-to-side
 amplitude*: how far each swing goes, from 0 (a plain pull-up, the start) to
-0.40 m. Left is the robot's left. The window shows the commanded and actual
-z and y, and turns red when the torso falls more than 3 cm short sideways
-or an elbow is straight. The front view (`view:=muscleup.rviz`) shows the
-sideways motion best.
+0.40 m. Left is the robot's left. The front view (`view:=muscleup.rviz`)
+shows the sideways motion best.
 
 ### Demo 3: the chicken dance (in the pull-up)
 

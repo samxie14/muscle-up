@@ -13,9 +13,9 @@
 import inspect
 import numpy as np
 
-from utils.TransformHelpers     import *
-from utils.TrajectoryUtils      import spline
-from muscleup.robot             import *
+from utils.TransformHelpers import *
+from utils.TrajectoryUtils import spline
+from muscleup.robot import *
 
 FIELDS = ('x', 'y', 'z', "pitch", "sl", "sr", "ly", "lz", "ry", "rz")
 
@@ -133,10 +133,6 @@ def bars(f):
     return [(PBAR + pxyz(0,  0.36, f["lz"]), 0.56), (PBAR + pxyz(0, -0.36, f["rz"]), 0.56)]
 
 ####   muscle up ####
-# pelvis heights where elbows reach lockout
-BOTTOM_REACH = -0.80
-TOP_REACH = 0.21
-
 # default heights
 BOTTOM = -0.78
 TOP = 0.19
@@ -147,17 +143,6 @@ OFFSET_MAX = 0.40
 # hand spacing slider range, total grip width
 SPACING_MIN = 0.25
 SPACING_MAX = 0.85
-
-# where pelvis stops (bottom, top) vs hand spacing
-STOPW = (0.25,   0.30,   0.35,   0.44,   0.50,   0.60,   0.70,   0.80,   0.85)
-STOPLO = (-0.792, -0.792, -0.790, -0.780, -0.771, -0.746, -0.709, -0.651, -0.606)
-STOPHI = (0.203,  0.203,  0.201,  0.193,  0.184,  0.161,  0.126,  0.072,  0.032)
-
-def reach_limits(spacing=2*WIDTH, offset=0.0):
-    # readout reach limits, shifted by spacing's stop heights and in by half bar offset (far bar)
-    lo = BOTTOM_REACH + np.interp(spacing, STOPW, STOPLO) - np.interp(2*WIDTH, STOPW, STOPLO)
-    hi = TOP_REACH    + np.interp(spacing, STOPW, STOPHI) - np.interp(2*WIDTH, STOPW, STOPHI)
-    return (lo + abs(offset)/2, hi - abs(offset)/2)
 
 def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, spacing=2*WIDTH):
     """muscle-up, bottom and top set hang and support heights, offset

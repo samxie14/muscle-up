@@ -44,11 +44,10 @@ lag); ours are numeric versions of the same things (§20).
 * **Backups** if a slider misbehaves: start the slider already out of
   reach, e.g. `bottom:=-0.95`, `top:=0.35`, `offset:=0.2`,
   `case:=typewriter sideways:=0.2` (`commands.md` §4).
-* Put the slider window **next to** RViz. Its readout is the only place
-  the commanded vs actual position is shown: **green** in reach, **red**
-  out of reach (an elbow at its lock, or the height past the reach limits,
-  or in the typewriter the torso more than 3 cm off sideways). The blue
-  triangle under each slider marks its start value.
+* Put the slider window and the terminal **next to** RViz. Out of reach
+  shows in RViz (straight arms, torso stopping short) and in the terminal
+  ("arm straight (elbow at the lockout): out of reach"). The blue triangle
+  under each slider marks its start value.
 * Have the plots in `docs/images/` open in case the VM misbehaves.
 
 **Order and timing** (about 12–15 min plus questions):
@@ -175,12 +174,13 @@ lag); ours are numeric versions of the same things (§20).
 
 **Show** (slider window, side view):
 
-1. Drag **bottom** slowly from −0.78 down past −0.80 to about −0.95. Readout
-   turns red at the hang: "out of reach: torso … cm above target".
+1. Drag **bottom** slowly from −0.78 down past −0.80 to about −0.95. At the
+   hang the terminal prints "arm straight (elbow at the lockout): out of
+   reach".
 2. Let it play a loop: arms straight, pelvis stops at about −0.78, hands
    stay on.
-3. Drag back to −0.78 (or *reset to start*). It returns to green and the
-   next loop is the normal one.
+3. Drag back to −0.78 (or *reset to start*). The next loop is the normal
+   one.
 
 **Say:**
 
@@ -255,7 +255,7 @@ elbows at the lock, back within 10 mm 0.04 s after the target returns.
 1. **Bar offset** to +0.20: the bar splits into two short bars, the right
    one 20 cm higher. Let a loop play. Back to 0.
 2. **Hand spacing** to 0.70, then 0.85: the hang rises and the support
-   drops; the readout goes red earlier. Back to 0.44.
+   drops, and the arms go straight sooner. Back to 0.44.
 
 **Say:**
 
@@ -272,10 +272,9 @@ elbows at the lock, back within 10 mm 0.04 s after the target returns.
 
 **Likely questions:**
 
-* **"How does the readout know it's out of reach?"** **It asks the physical
-  question: is an elbow on its lock, or is the command past the measured
-  reach limits?** Not "is the torso error large", because the normal motion
-  lags 17 mm (§19.4).
+* **"How did you pick the slider ranges?"** **Each end is either measured
+  (where joints start to oscillate, or the grip becomes impossible) or set
+  well past reach to show it doesn't matter how far.** Table in §19.4.
 * **"What can't the IK handle?"** **Spacing past about 0.90 m: the hands
   can't both reach the bar at all.** That makes the primary itself
   infeasible, and nothing lower can absorb it, so the slider stops at 0.85
@@ -306,8 +305,8 @@ correction: hands 145 mm off.
 
 1. At 0 it's a plain pull-up.
 2. Drag **amplitude** to 0.10, then 0.15: the body swings 10–15 cm toward
-   each hand at the top; green.
-3. Drag to 0.20, then 0.40: red at each side.
+   each hand at the top; the torso keeps up.
+3. Drag to 0.20, then 0.40: the torso stops short at each side.
 4. Back to 0.
 
 **Say:**
@@ -323,17 +322,14 @@ correction: hands 145 mm off.
 
 **Know** (§18.3):
 
-| A | torso short sideways | at a limit | readout |
-|---|---|---|---|
-| 0.15 | 21 mm | none | green |
-| 0.20 | 38 mm | wrist rolls | red at the sides |
-| 0.40 | 243 mm | wrist rolls | red at the sides |
+| A | torso short sideways | at a limit |
+|---|---|---|
+| 0.15 | 21 mm | none |
+| 0.20 | 38 mm | wrist rolls |
+| 0.40 | 243 mm | wrist rolls |
 
 Hands ≤ 0.7 mm throughout; every loop repeats.
 
-* **"Why is it red at 38 mm but the muscle-up is green at 17 mm?"** The
-  typewriter's elbows never lock, so it also turns red when the torso
-  misses sideways by more than 3 cm; in reach it trails at most 21 mm.
 * **"Why do reversals appear at 0.20?"** The wrist limit rows switch on and
   off at each side; the hands stay on and the loop repeats.
 

@@ -90,7 +90,7 @@ arm's 7th DOF: elbows flap while the hands and torso stay still).
 | `muscleup/robot.py` | joint names and order, limits (with the elbow lock), bar and grip geometry, finger angles, `joint_goal()` |
 | `muscleup/KinematicChain.py` | our HW5 chain: URDF → steps → `fkin(q)` returns `(p, R, Jv, Jw)` |
 | `muscleup/ik.py` | `G1`: the IK. `hand`, `fkin`, `error`, `step`, `solve`, and `dinv` |
-| `muscleup/scenarios.py` | the three cases as waypoints, `Scenario.target(t)`, the slider hooks, `reach_limits()` |
+| `muscleup/scenarios.py` | the three cases as waypoints, `Scenario.target(t)`, the slider hooks and ranges |
 | `muscleup/node.py` | the ROS node (`final`): 100 Hz loop, publishing, the slider window |
 | `launch/final.launch.py` | starts `robot_state_publisher`, RViz (with our config), and the node |
 | `rviz/muscleup_side.rviz`, `rviz/muscleup.rviz` | side view (default) and front view |
@@ -108,7 +108,7 @@ arm's 7th DOF: elbows flap while the hands and torso stay still).
  │ 2. tg = sc.target(t): pd, vd, Rd, wd (pelvis), hand, vhand (grips), qgoal     │
  │ 3. out = g1.step(tg):  build rows → solve (secondary, cap, primary) →         │
  │                        joint-limit rows → integrate pc, Rc, qc → fkin, error  │
- │ 4. slider readout, terminal messages (phases, joints reaching a limit)        │
+ │ 4. terminal messages (phases, joints reaching a limit, arm straight)          │
  │ 5. publish TF world→pelvis, /joint_states (29 + 14 fingers), /pose, /twist,   │
  │    bar markers                                                                │
  └───────────────────────────────────────────────────────────────────────────────┘
@@ -523,6 +523,36 @@ A hand off the bar is physically impossible (the robot falls); a pelvis a
 few cm off its spline is just a slightly different muscle-up. Joint limits
 go with the grip for the same reason: a joint can't pass its stop. There is
 no force or contact model: "hands on the bar" means the grip error is small.
+
+### 10.7 How we got here: the hands used to slip
+
+The grip wasn't always primary. Our records of the earlier versions are in
+`archive/` (the update 1 and update 2 READMEs).
+
+1. **Update 1: one equal-weight solve.** All task rows (both grips and the
+   pelvis) went into a single damped least-squares solve. Least squares
+   minimizes the *total* squared error, so when the pelvis target couldn't
+   be reached the error was split evenly between the pelvis and the hands:
+   the hands **slid off their spots on the bar**. In the typewriter at a
+   0.30 m shift both hands were 53 mm off and the pelvis 54 mm short; with
+   the hang set too low the hands came about 10 cm off.
+2. **Update 2: grip first.** We made the grip priority 1, the pelvis
+   priority 2 and posture priority 3, so the pelvis works only in what the
+   grip leaves free. Measured with the pelvis commanded too low:
+
+   | Pelvis target z | Equal weights (update 1): hands off the bar | Grip first: hands off the bar |
+   |---|---|---|
+   | −0.85 | 23 mm | 0.3 mm |
+   | −1.00 | 126 mm | 0.3 mm |
+   | −1.50 | 238 mm | 0.4 mm |
+
+   That version used a weighted pseudo-inverse and three priority levels,
+   which weren't taught in class.
+3. **Final: the lecture's primary + secondary.** The same idea, written
+   with GI §3 as taught: the grip (plus joint limits) is the primary task,
+   and everything else, including the torso, lives in its null space
+   (§10.2). The result is the same: hands 0.4 mm at −0.95, and 54 mm
+   without the primary step (§17.3).
 
 ---
 
@@ -1116,8 +1146,8 @@ below γ_t = 0.05, so damping trades a little tracking for smooth joints.
 Only there, only mostly in z, and the torso catches up as the arms bend.
 
 ![shot muscleup](images/shot_muscleup.png)
-*In support (t ≈ 7 s), slider window at the defaults: "z: cmd +0.139,
-actual +0.131 / in reach".*
+*In support (t ≈ 7 s), slider window at the defaults. (Taken with an older
+version of the window that also showed a text readout under the sliders.)*
 
 ![plot muscleup](images/plot_muscleup.png)
 *Default muscle-up, recorded in RViz: left arm dashed over the right (they
@@ -1172,14 +1202,14 @@ Straight-arm hang → pull-up → side to side twice along the bar (left,
 right, left, right) → middle → lower, 13 s. One slider: amplitude A (0 to
 0.40 m). Only the torso target moves; the hands stay put.
 
-| A | hands | torso short sideways | at a limit | reversals | readout |
-|---|---|---|---|---|---|
-| 0 | 0.1 mm | 0 mm | none | 0 | green |
-| 0.10 | 0.1 mm | 13 mm | none | 0 | green |
-| 0.15 | 0.2 mm | 21 mm | none | 0 | green |
-| 0.20 | 0.4 mm | 38 mm | near wrist roll | 7 | red at the sides |
-| 0.30 | 0.7 mm | 119 mm | near wrist roll | 16 | red at the sides |
-| 0.40 | 0.7 mm | 243 mm | near wrist roll | 20 | red at the sides |
+| A | hands | torso short sideways | at a limit | reversals |
+|---|---|---|---|---|
+| 0 | 0.1 mm | 0 mm | none | 0 |
+| 0.10 | 0.1 mm | 13 mm | none | 0 |
+| 0.15 | 0.2 mm | 21 mm | none | 0 |
+| 0.20 | 0.4 mm | 38 mm | near wrist roll | 7 |
+| 0.30 | 0.7 mm | 119 mm | near wrist roll | 16 |
+| 0.40 | 0.7 mm | 243 mm | near wrist roll | 20 |
 
 * **What limits first: the near wrist roll**, at about 0.20. Swinging
   toward the left hand, the left forearm must twist to keep the palm axis
@@ -1195,8 +1225,8 @@ right, left, right) → middle → lower, 13 s. One slider: amplitude A (0 to
   and off at each side; the hands stay on and every loop repeats.
 
 ![shot typewriter](images/shot_typewriter.png)
-*Typewriter at 0.20, front view: torso swung right, readout "y: cmd −0.121,
-actual −0.099 / in reach".*
+*Typewriter at 0.20, front view: torso swung right. (Taken with an older
+version of the window that also showed a text readout under the slider.)*
 
 ![plot typewriter 020](images/plot_typewriter_020.png)
 *Amplitude 0.20: the wrist rolls sit flat at their ±1.97 limit at the end of
@@ -1242,7 +1272,7 @@ elbow barely moving, velocities under 1 rad/s; pelvis z doesn't move.*
    empty = the case default; a case ignores options it doesn't take).
 2. Build the two chains (reads `/robot_description`).
 3. Build the scenario and `G1` (Newton–Raphson onto the bar).
-4. If the case lists sliders, open the window and log the reach limits.
+4. If the case lists sliders, open the slider window.
 5. Publishers and TF broadcaster; wait for a `/joint_states` subscriber;
    start the 100 Hz timer with `t = −dt` (first tick is t = 0).
 
@@ -1252,11 +1282,11 @@ elbow barely moving, velocities under 1 rad/s; pelvis z doesn't move.*
 2. Sliders: move each value toward the window's at ≤ 0.3 m/s; pass values
    and rates to `sc.knob()`.
 3. `tg = sc.target(t)`, `out = g1.step(tg)`.
-4. Readout state for the window (§19.4).
-5. Terminal: phase names at their times, and once per loop the first joint
+4. Terminal: phase names at their times, and once per loop the first joint
    per arm that reaches a limit, and "arm straight (elbow at the lockout):
-   out of reach".
-6. Publish:
+   out of reach". This is the only out-of-reach message; in RViz you see it
+   as straight arms and a torso that stops short.
+5. Publish:
 
 | Output | Content |
 |---|---|
@@ -1273,17 +1303,17 @@ elbow barely moving, velocities under 1 rad/s; pelvis z doesn't move.*
  │ one Scale per sc.sliders    │── values ────►│ knob[k] += clip(want − knob[k], ±RATE·dt)   │
  │ ▲ start marker under each   │   (floats)    │ rate[k] = that step / dt                    │
  │ [reset to start]            │               │ sc.knob(knobs, rates) → waypoints rewritten │
- │ readout (red / green)       │◄── state ─────│ tg = sc.target(t); out = g1.step(tg)        │
- └─────────────────────────────┘  every 0.1 s  └────────────────────────────────────────────┘
+ │                             │               │ tg = sc.target(t); out = g1.step(tg)        │
+ └─────────────────────────────┘               └────────────────────────────────────────────┘
 ```
 
 * Each case lists its sliders as `(key, label, lo, hi, start)`; the window
   builds one Tk `Scale` per entry. The muscle-up lists four, the typewriter
   one, the chicken none (no window).
 * **Threads:** Tk has its own main loop, ROS has `spin`, so Tk runs in a
-  daemon thread. They share only `win.values` (a dict of floats, written by
-  Tk) and `win.state` (a tuple, written by the node). Each is replaced in
-  one assignment, so no lock is needed.
+  daemon thread. They share only `win.values`, a dict of floats written by
+  Tk and read by the node. Each value is replaced in one assignment, so no
+  lock is needed.
 * **The IK never knows about the sliders**; it just gets the next target.
 * A blue triangle under each slider marks its start value; *reset to
   start* puts every slider back (the target then returns at 0.3 m/s). If Tk
@@ -1300,35 +1330,41 @@ for faster target motion than the normal motion, which the IK tracks
 easily. Yanking bottom from −0.78 to −1.2 takes 1.4 s *(hand calc:
 0.42/0.3)*.
 
-### 19.4 The readout: red or green
+### 19.4 Where the slider ranges and defaults come from
 
-```python
-out_of_reach = any("elbow" in n for n in out["locked"])      # an elbow is on its 1.30 lock row
-cmd = tg["pd"][2] - PBAR[2]                                   # commanded pelvis z, rel. the bar
-if "bottom" in self.knobs:                                    # muscle-up window
-    (lo, hi) = reach_limits(spacing, offset)                  # −0.80 / +0.21 at the defaults
-    out_of_reach = out_of_reach or not (lo <= cmd <= hi)
-if "sideways" in self.knobs:                                  # typewriter window
-    out_of_reach = out_of_reach or abs(pc_y - pd_y) > Y_MISS  # misses sideways by > 3 cm
-```
+Each number below is either **measured** (we swept it offline with the
+test script and picked the value from what we saw) or **set** (our choice,
+with the reason). The sweeps are the tables in §17.4 and §18.2–18.3.
 
-* **Red:** an elbow is locked (the arm is straight), or (muscle-up) the
-  height command is past the reach limits, or (typewriter) the torso is
-  more than 3 cm off sideways. The message says how far above/below (and
-  left/right) of the target the torso stopped.
-* **Green** otherwise, including while catching up after being out of reach.
-* **Why not "torso error > threshold":** the normal muscle-up lags 17 mm
-  near the hang (damping) without anything being out of reach; it would
-  flash red. The readout asks the physical question instead.
-* **The reach limits** (`BOTTOM_REACH = −0.80`, `TOP_REACH = +0.21`) were
-  measured offline: commanding −0.80 the pelvis reaches −0.778 with the
-  elbows nearly locked; above +0.21 the elbows lock. `reach_limits(w, dz)`
-  shifts them by the measured stop heights for the hand spacing
-  (`STOPW/STOPLO/STOPHI`, interpolated) and moves both in by `|dz|/2` for a
-  bar offset (one bar is that much farther away).
-* **Typewriter's `Y_MISS = 0.03`:** its elbows never lock, so the elbow rule
-  alone would stay green with the torso 24 cm off. In reach it trails at
-  most 21 mm (A = 0.15); from A = 0.20 the miss is 38 mm and growing.
+**How we found the edge of reach.** We started the muscle-up with the
+`bottom` (or `top`) option at a series of heights and recorded, over one
+loop: where the pelvis actually stopped, whether the elbows reached their
+1.30 lock, the hand error and the joint speeds. Commanding −0.80 the pelvis
+gets to −0.778 with the elbows nearly locked; anything lower stops at
+about −0.78 with both elbows at the lock. At the top the elbows lock above
+about +0.21 and the pelvis stops at +0.19 to +0.20.
+
+| Number | Value | Measured or set | Why |
+|---|---|---|---|
+| `BOTTOM`, default hang | −0.78 | measured | the lowest hang still in reach: arms nearly straight (elbows 0.95), nothing locked |
+| `TOP`, default support | +0.19 | measured | the highest support still in reach, the same way |
+| bottom slider, low end | −1.20 | set | 42 cm past reach, far enough to show it doesn't matter how far: every bottom from −0.85 to −3.0 behaves the same (the error cap, §13.1) |
+| bottom slider, high end | −0.50 | set | a bent-arm hang that stays below PULL (−0.45), so the pull still goes up. Measured: in reach, nothing locked |
+| top slider, low end | −0.05 | set | a bent-arm support that stays above DIP (−0.15), so the press still goes up. Measured: in reach, nothing locked |
+| top slider, high end | +0.60 | set | 41 cm past reach, for the same reason as −1.20 |
+| `OFFSET_MAX` | ±0.40 | measured | at ±0.60 the joints start to oscillate (21 reversals per loop) and the robot is out of reach 9 s of 13 |
+| `SPACING_MIN` | 0.25 | measured | narrower and the joints start to wobble (4 reversals at 0.25); narrower barely changes the reach anyway |
+| `SPACING_MAX` | 0.85 | measured | past about 0.90 the hands can't both reach the bar at all, so the grip itself is infeasible (§17.6); 0.85 leaves a margin |
+| `WIDTH`, default grip | 0.22 per side (0.44 apart) | set | a normal muscle-up grip, wider than the shoulders (0.20 m apart in the URDF) |
+| `SIDEWAYS_MAX` | 0.40 | measured | the wrist rolls hit their limits from about 0.20; at 0.40 the torso is already 24 cm short and reversals are growing, nothing new to see past it |
+| `RATE` | 0.3 m/s | set | the muscle-up's own peak pelvis speed (§19.3) |
+| `ELBOW_LOCK` | 1.30 rad | set, checked | 99.7 % of the reach *(hand calc)*; recovery measured in §12.2 |
+| `emax`, `vmax` | 0.10, 2.5 | measured | swept, §13.1 and §13.2 |
+
+**What tells you it's out of reach** while a demo runs: the terminal
+prints "left/right arm straight (elbow at the lockout): out of reach" once
+per loop, and in RViz the arms are straight and the torso stops short of
+the motion it was doing before. There's no indicator in the window.
 
 ### 19.5 RViz configuration and launch
 
@@ -1598,12 +1634,9 @@ reach is handled the same way as everywhere else.
 | `WRIST_ROLL`, `WRIST_PITCH` | ±1.2, −0.45 rad | wrist goals | `robot.py` |
 | `WIDTH` | 0.22 m | each hand from center (default) | `robot.py` |
 | `BOTTOM`, `TOP` | −0.78, +0.19 | default hang and support heights | `scenarios.py` |
-| `BOTTOM_REACH`, `TOP_REACH` | −0.80, +0.21 | readout reach limits (default grip) | `scenarios.py` |
-| `STOPW`, `STOPLO`, `STOPHI` | table | measured stop heights vs hand spacing | `scenarios.py` |
 | `OFFSET_MAX` | 0.40 m | bar offset slider range | `scenarios.py` |
 | `SPACING_MIN`, `SPACING_MAX` | 0.25, 0.85 m | hand spacing slider range | `scenarios.py` |
 | `SIDEWAYS_MAX` | 0.40 m | typewriter amplitude range | `scenarios.py` |
 | `STRAIGHT` | pelvis z −0.78 | straight-arm hang of typewriter and chicken | `scenarios.py` |
 | `FLAP` | 1.2 rad | chicken: shoulder-roll goal flapped out to | `scenarios.py` |
 | `RATE` | 0.3 m/s | slider rate limit | `node.py` |
-| `Y_MISS` | 0.03 m | typewriter readout sideways threshold | `node.py` |

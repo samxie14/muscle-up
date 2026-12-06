@@ -1,12 +1,9 @@
-"""robot.py
-
-   g1 model: joint names and order, limits, bar and grip, joint goal
-
+"""
+    g1 model: joint names and order, limits, bar and grip, joint goal
 """
 
 import numpy as np
-
-from utils.TransformHelpers     import *
+from utils.TransformHelpers import *
 
 #
 #   Joints

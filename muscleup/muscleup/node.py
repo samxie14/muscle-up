@@ -1,52 +1,45 @@
-"""node.py
+"""
+    runs one of the three demo cases from scenarios.py live in rviz, at
+    100 hz: muscleup (default), typewriter, chicken.  A slider window opens
+    for the cases that list sliders: muscleup (bottom and top heights, bar
+    offset, hand spacing) and typewriter (side-to-side amplitude)
 
-   runs one of the three demo cases from scenarios.py live in rviz, at
-   100 hz: muscleup (default), typewriter, chicken.  A slider window opens
-   for the cases that list sliders: muscleup (bottom and top heights, bar
-   offset, hand spacing) and typewriter (side-to-side amplitude)
+    world frame: x forward (the way the robot faces), y to the robot's
+    left (along the bar), z up
 
-   world frame: x forward (the way the robot faces), y to the robot's
-   left (along the bar), z up
-
-   Node:        /muscleup
-   Parameters:  case, bottom top offset spacing (muscleup), sideways (typewriter)
-   Publish:     /joint_states                   sensor_msgs/JointState
+    Node:       /muscleup
+    Parameters:  case, bottom top offset spacing (muscleup), sideways (typewriter)
+    Publish:    /joint_states                   sensor_msgs/JointState
                 /pose                           geometry_msgs/PoseStamped
                 /twist                          geometry_msgs/TwistStamped
                 /visualization_marker_array     visualization_msgs/MarkerArray
-   Broadcast:   'world' -> 'pelvis'
-
+    Broadcast:   'world' -> 'pelvis'
 """
-
 import rclpy
 import threading
 import numpy as np
 
-from math                       import pi
-from asyncio                    import Future
-from rclpy.node                 import Node
-from tf2_ros                    import TransformBroadcaster
-from geometry_msgs.msg          import PoseStamped, TwistStamped
-from geometry_msgs.msg          import TransformStamped, Vector3
-from sensor_msgs.msg            import JointState
-from std_msgs.msg               import Header, ColorRGBA
-from visualization_msgs.msg     import Marker, MarkerArray
+from math import pi
+from asyncio import Future
+from rclpy.node import Node
+from tf2_ros import TransformBroadcaster
+from geometry_msgs.msg import PoseStamped, TwistStamped
+from geometry_msgs.msg import TransformStamped, Vector3
+from sensor_msgs.msg import JointState
+from std_msgs.msg import Header, ColorRGBA
+from visualization_msgs.msg import Marker, MarkerArray
 
-from utils.TransformHelpers     import *
-from muscleup.KinematicChain    import KinematicChain
-from muscleup.robot             import *
-from muscleup.ik                import G1
-from muscleup.scenarios         import reach_limits, make
+from utils.TransformHelpers import *
+from muscleup.KinematicChain import KinematicChain
+from muscleup.robot import *
+from muscleup.ik import G1
+from muscleup.scenarios import make
 
-# slider start values a case can take, '' (not given) is the case default
+# slider start values a case can take
 OPTIONS = ("bottom", "top", "offset", "spacing", "sideways")
 
 # slider rate limit, every slider, m/s
 RATE = 0.3
-
-# readout: sideways miss that counts as out of reach, m (in reach the
-# torso trails at most 21 mm while swinging, at amplitude 0.15)
-Y_MISS = 0.03
 
 def parse(given):
     # {'bottom': '-1.0'} -> {'bottom': -1.0}, every option is a number
@@ -70,12 +63,12 @@ class FinalNode(Node):
         super().__init__(name)
         self.future = future
 
-        # case and options, '' is case default
+        # case and options
         self.case = self.declare_parameter("case", "muscleup").value
         given = {k: str(self.declare_parameter(k, "").value) for k in OPTIONS}
         opts = parse({k: v for (k, v) in given.items() if v != ""})
 
-        # hand chains from /robot_description, pelvis -> waist -> arm -> palm
+        # hand chains pelvis -> waist -> arm -> palm
         chains = {s: KinematicChain(self, "pelvis", PALM[s], CHAIN[s]) for s in SIDES}
 
         # scenario and ik, starts on bar
@@ -84,16 +77,11 @@ class FinalNode(Node):
         self.dt = self.g1.dt
         self.get_logger().info(f"Case '{self.case}': {self.sc.about}  Loop {self.sc.period:.1f} s.")
 
-        # slider window, for cases that list sliders
+        # slider window
         self.win = None
         if self.sc.sliders:
             self.knobs = {k: start for (k, _, _, _, start) in self.sc.sliders}
             self.win = Sliders(self.sc.name, self.sc.sliders)
-            if "bottom" in self.knobs:
-                (lo, hi) = reach_limits(self.knobs["spacing"], self.knobs["offset"])
-                self.get_logger().info(
-                    f"Slider window: bottom out of reach below {lo:+.2f}, top above {hi:+.2f} "
-                    f"(these move with the bar offset and hand spacing)")
 
         # publishers and tf broadcaster
         self.pubjoint = self.create_publisher(JointState, "/joint_states", 10)
@@ -121,7 +109,7 @@ class FinalNode(Node):
         self.t = self.t + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
-        # sliders rate limited into the scenario
+        # sliders rate limited into scenario
         if self.win is not None:
             if not self.win.ok:
                 self.get_logger().warn(f"No slider window: {self.win.error}")
@@ -137,21 +125,6 @@ class FinalNode(Node):
         # ik step
         tg = self.sc.target(self.t)
         out = self.g1.step(tg)
-
-        # slider readout, out of reach if an elbow is at the lockout, or the
-        # height command is past the reach limits (muscleup, they move with
-        # the bar offset and hand spacing), or the torso misses sideways by
-        # more than Y_MISS (typewriter), never just a height tracking error
-        if self.win is not None:
-            out_of_reach = any("elbow" in n for n in out["locked"])
-            cmd = tg["pd"][2] - PBAR[2]
-            if "bottom" in self.knobs:
-                (lo, hi) = reach_limits(self.knobs["spacing"], self.knobs["offset"])
-                out_of_reach = out_of_reach or not (lo <= cmd <= hi)
-            if "sideways" in self.knobs:
-                out_of_reach = out_of_reach or abs(self.g1.pc[1] - tg["pd"][1]) > Y_MISS
-            self.win.state = (cmd, self.g1.pc[2] - PBAR[2],
-                              tg["pd"][1], self.g1.pc[1], out_of_reach)
 
         # log phases and first limit per arm per loop
         tloop = self.t % self.sc.period
@@ -181,20 +154,15 @@ class FinalNode(Node):
                                color=ColorRGBA(r=0.8, g=0.8, b=0.85, a=1.0)))
         self.pubmarker.publish(MarkerArray(markers=bars))
 
-#
-#   Slider Window
-#
-#   tk window with the sliders a scenario lists (key, label, lo, hi,
-#   start), start values marked under each slider, runs in own thread,
-#   node reads values[key] and writes state (cmd z, actual z, cmd y,
-#   actual y, out of reach)
-#
+####   slider window   ####
+# tk window with the sliders a scenario lists (key, label, lo, hi,
+# start), start values marked under each slider, runs in own thread,
+# node reads values[key]
 class Sliders():
     def __init__(self, title, specs):
         self.title = title
         self.specs = specs
         self.values = {k: start for (k, _, _, _, start) in specs}
-        self.state = None
         self.ok = True
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -202,7 +170,7 @@ class Sliders():
         try:
             import tkinter as tk
             root = tk.Tk()
-        except Exception as e:            # no tkinter or display
+        except Exception as e:
             self.ok = False
             self.error = str(e)
             return
@@ -222,8 +190,7 @@ class Sliders():
 
         rows = [slider(3*i, *spec) for (i, spec) in enumerate(self.specs)]
 
-        # start marker, triangle under the slider at its start value,
-        # redrawn once the slider is laid out
+        # start marker, triangle under the slider at its start value
         def marker(s, mark, value):
             x = s.coords(value)[0]
             mark.delete("all")
@@ -239,33 +206,9 @@ class Sliders():
                 self.values[key] = value
         n = 3 * len(rows)
         tk.Button(root, text="reset to start", command=reset).grid(row=n, column=0, pady=8)
-
-        status = tk.Label(root, text="", font=("Mono", 10), justify="left")
-        status.grid(row=n + 1, column=0, sticky='w', padx=10, pady=(0, 10))
-
-        def poll():
-            if self.state is not None:
-                (cmd, actual, cmdy, actualy, out) = self.state
-                (dz, dy) = (actual - cmd, actualy - cmdy)
-                side = "sideways" in self.values           # typewriter shows y too
-                where = f"{100*abs(dz):.1f} cm {'above' if dz > 0 else 'below'}"
-                if side and abs(dy) > 0.005:
-                    where += f", {100*abs(dy):.1f} cm {'left' if dy > 0 else 'right'} of"
-                if out:
-                    (txt, color) = (f"out of reach: torso {where} target", "firebrick")
-                else:
-                    (txt, color) = ("in reach", "darkgreen")
-                lines = f"z: cmd {cmd:+.3f}, actual {actual:+.3f}\n"
-                if side:
-                    lines += f"y: cmd {cmdy:+.3f}, actual {actualy:+.3f}\n"
-                status.config(text=lines + txt, fg=color)
-            root.after(100, poll)
-        poll()
         root.mainloop()
 
-#
-#  Main Code
-#
+####  main code ####
 def main(args=None):
     # Initialize ROS.
     rclpy.init(args=args)
