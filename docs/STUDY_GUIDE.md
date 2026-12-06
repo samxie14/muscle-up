@@ -103,7 +103,7 @@ arm's 7th DOF: elbows flap while the hands and torso stay still).
                                                      │
           KinematicChain(node,'pelvis','<side>_hand_palm_link', waist + arm)   (once, at startup)
                                                      │
- ┌──────────────────────── FinalNode.update()  (node.py) ────────────────────────┐
+ ┌───────────────────── TrajectoryNode.update()  (node.py) ──────────────────────┐
  │ 1. sliders: move each value toward the window's at ≤ 0.3 m/s, sc.knob(...)    │
  │ 2. tg = sc.target(t): pd, vd, Rd, wd (pelvis), hand, vhand (grips), qgoal     │
  │ 3. out = g1.step(tg):  build rows → solve (secondary, cap, primary) →         │
@@ -1263,7 +1263,7 @@ elbow barely moving, velocities under 1 rad/s; pelvis z doesn't move.*
 
 ## 19. The ROS side: node, slider window, RViz
 
-### 19.1 The node (`node.py`, `FinalNode`)
+### 19.1 The node (`node.py`, `TrajectoryNode`)
 
 **Startup:**
 
@@ -1298,7 +1298,7 @@ elbow barely moving, velocities under 1 rad/s; pelvis z doesn't move.*
 ### 19.2 The slider window (`Sliders` class)
 
 ```
- Tk window (own thread)                        FinalNode.update(), every 10 ms
+ Tk window (own thread)                        TrajectoryNode.update(), every 10 ms
  ┌─────────────────────────────┐               ┌────────────────────────────────────────────┐
  │ one Scale per sc.sliders    │── values ────►│ knob[k] += clip(want − knob[k], ±RATE·dt)   │
  │ ▲ start marker under each   │   (floats)    │ rate[k] = that step / dt                    │

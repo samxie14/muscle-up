@@ -1,13 +1,12 @@
 """
-    runs one of the three demo cases from scenarios.py live in rviz, at
-    100 hz: muscleup (default), typewriter, chicken.  A slider window opens
-    for the cases that list sliders: muscleup (bottom and top heights, bar
-    offset, hand spacing) and typewriter (side-to-side amplitude)
+    runs one of three demo cases from scenarios.py live in rviz, at
+    100 hz: muscleup (default), typewriter, chicken.  Slider window opens
+    for cases that list sliders: muscleup (bottom and top heights, bar
+    offset, hand spacing) and typewriter (side to side amplitude)
 
-    world frame: x forward (the way the robot faces), y to the robot's
-    left (along the bar), z up
+    world frame: x forward (way robot faces), y to robot's left (along bar), z up
 
-    Node:       /muscleup
+    Node:       /trajectory
     Parameters:  case, bottom top offset spacing (muscleup), sideways (typewriter)
     Publish:    /joint_states                   sensor_msgs/JointState
                 /pose                           geometry_msgs/PoseStamped
@@ -58,7 +57,7 @@ def first_limit(locked, seen, straight, t):
             msgs.append(f"{s} arm straight (elbow at the lockout): out of reach")
     return msgs
 
-class FinalNode(Node):
+class TrajectoryNode(Node):
     def __init__(self, name, future):
         super().__init__(name)
         self.future = future
@@ -101,11 +100,13 @@ class FinalNode(Node):
 
     # Shutdown
     def shutdown(self):
+        # Destroy the timer, then shut down the node.
         self.timer.destroy()
         self.destroy_node()
 
     # Update - send a new joint command every time step.
     def update(self):
+        # Increment time.  We do so explicitly to avoid system jitter.
         self.t = self.t + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
@@ -217,16 +218,24 @@ def main(args=None):
     future = Future()
 
     # Initialize the trajectory generator node.
-    node = FinalNode("muscleup", future)
+    trajectory = TrajectoryNode("trajectory", future)
 
-    # spin until interrupted
+    # Spin, meaning keep running (taking care of the timer callbacks
+    # and message passing), until interrupted or the trajectory is
+    # complete (as signaled by the future object).
     try:
-        rclpy.spin_until_future_complete(node, future)
+        rclpy.spin_until_future_complete(trajectory, future)
     except KeyboardInterrupt:
         pass
 
+    # Report the reason for shutting down.
+    if future.done():
+        trajectory.get_logger().info("Stopping: " + future.result())
+    else:
+        trajectory.get_logger().info("Stopping: Interrupted")
+
     # Shutdown the node and ROS.
-    node.shutdown()
+    trajectory.shutdown()
     if rclpy.ok():
         rclpy.shutdown()
 

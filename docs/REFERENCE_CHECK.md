@@ -32,7 +32,7 @@ It has four parts:
 | A trajectory as segments through waypoints | `Scenario` (each case is a list of waypoints) | Traj §1.4 ("Segments, Waypoints, Goals"); hw5 P1/P2 and hw6 P3/P4 pick the segment by time |
 | Cubic spline segments `spline(t, T, p0, pf, v0, vf)` | `Scenario.curve()` | Traj §2.3; `TrajectoryUtils` |
 | Orientation path from single-axis rotations, `ω_d` from the rotation's axis | `Rd = Roty(pitch)`, `wd = ŷ·pitch_dot` | IK §6.2 |
-| Node skeleton: 100 Hz timer, `t` starts at −dt, wait for a `/joint_states` subscriber, publish `/joint_states`, `/pose`, `/twist` with a `world` header, a TF broadcaster | `FinalNode` in `node.py` | hw5/hw6 solution nodes |
+| Node skeleton: the `TrajectoryNode` class, 100 Hz timer, `t` starts at −dt, wait for a `/joint_states` subscriber, publish `/joint_states`, `/pose`, `/twist` with a `world` header, a TF broadcaster; `shutdown()`, the start of `update()` and `main()` with the solution's own comments | `TrajectoryNode`, `main()` in `node.py` | hw5/hw6 solution nodes (`hw6p3sol.py`) |
 | Launch file: read the URDF, `robot_state_publisher`, `rviz2 -d <config>` with `on_exit=Shutdown()`, the node | `final.launch.py` | hw6 launch files |
 | Saving our own `.rviz` into the package's `rviz/` folder and installing it with `setup.py` | `rviz/`, `setup.py` | ROS Runtime Tips §2.3 |
 
@@ -76,10 +76,10 @@ Ordered from most to least likely to be asked about.
 | 12 | **λ = 20.** IK §3.2 says λ ≈ 0.1/dt = 10 at 100 Hz, and your Set 7 used 10. | `self.lam` | The hw5/hw6 *solutions* use 20 (`self.lam = 20`). Either is defensible: 20 gives a 50 ms time constant. |
 | 13 | **Waist held with task rows**, not with a weighted inverse. | `step()` | Weighted inverses weren't taught; Set 7 2(b)'s extra task rows were, and they do the job. |
 | 14 | **Slider feedforward**: the slider's own rate is added to `ẋ_d` (hand velocities for bar offset and spacing, pelvis y for the typewriter). | `Scenario.target()` | It's just `ẋ_d` for a target that moves. Without it, a bar moving at 0.3 m/s would be trailed by `0.3/λ` = 15 mm *(hand calc)*. |
-| 15 | **Slider window and its 0.3 m/s rate limit** (Tk in its own thread). | `Sliders`, `FinalNode.update()` | Not class material at all. A slider can jump 0.5 m in one mouse move. Without the limit, every slider jumped to its extreme throws the hands 58 cm off at 223 rad/s. |
+| 15 | **Slider window and its 0.3 m/s rate limit** (Tk in its own thread). | `Sliders`, `TrajectoryNode.update()` | Not class material at all. A slider can jump 0.5 m in one mouse move. Without the limit, every slider jumped to its extreme throws the hands 58 cm off at 223 rad/s. |
 | 16 | **The fingers are published at fixed angles** and never solved for. | `FINGERS` in `robot.py` | `robot_state_publisher` only draws links whose joints it gets. The grip point sits on the bar's axis, so fixed fingers stay wrapped at any roll. |
 | 17 | **TF**: we broadcast `world → pelvis` (the actual floating base). hw solutions broadcast `world → desired`. `/pose` and `/twist` carry the **desired pelvis**. | `update()` | Without the pelvis TF nothing below it has a place in `world`. |
-| 18 | **The node never ends by itself** (the `future` is never set; Ctrl+C or closing RViz stops it). | `main()` | The demo loops forever on purpose. hw solutions sometimes stopped after a set time to make plots nicer. |
+| 18 | **The node never ends by itself** (the `future` is never set; Ctrl+C or closing RViz stops it), so `main()` adds two lines to the solution's: a `try/except KeyboardInterrupt` around the spin, and `if rclpy.ok():` before `rclpy.shutdown()`. | `main()` | The demo loops forever on purpose, so it always ends with Ctrl+C. The two lines let it stop cleanly ("Stopping: Interrupted") instead of with a traceback, and skip shutting down ROS twice. hw solutions sometimes stopped after a set time to make plots nicer. |
 
 ---
 
