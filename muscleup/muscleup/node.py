@@ -1,8 +1,8 @@
 """
-    runs one of three demo cases from scenarios.py live in rviz, at
-    100 hz: muscleup (default), typewriter, chicken.  Slider window opens
-    for cases that list sliders: muscleup (bottom and top heights, bar
-    offset, hand spacing) and typewriter (side to side amplitude)
+    runs one of two demo cases from scenarios.py live in rviz, at
+    100 hz: muscleup (default), typewriter.  Slider window opens for
+    each: muscleup (bottom and top heights, bar offset, hand spacing)
+    and typewriter (side to side amplitude)
 
     world frame: x forward (way robot faces), y to robot's left (along bar), z up
 

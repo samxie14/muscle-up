@@ -191,23 +191,7 @@ def typewriter(sideways=0.0):
     sc.about += f"  amplitude {sideways:.2f}."
     return sc
 
-####   chicken dance pull up  ####
-# shoulder roll goal elbows flap out to, rad
-FLAP = 1.2
-
-def chicken():
-    (a, b) = (dict(sl=FLAP, sr=FLAP), dict(sl=TUCK, sr=TUCK))
-    waypoints = [(0.0, STRAIGHT), (1.5, STRAIGHT),    # hold bottom
-                 (3.5, PULL), (4.0, PULL)]            # pull, hold
-    for k in range(3):                                # flap out, in
-        waypoints += [(5.0 + 2.0*k, a), (6.0 + 2.0*k, b)]
-    waypoints += [(10.5, b), (12.5, STRAIGHT)]        # hold, lower
-    return Scenario("chicken", waypoints,
-        f"chicken dance at top of pull up: shoulder roll {TUCK:.2f} <-> {FLAP:.2f} rad, "
-        "hands and torso fixed while flapping",
-        notes=[(1.5, "pull"), (4.0, "flapping"), (10.5, "lower")])
-
-SCENARIOS = {"muscleup": muscleup, "typewriter": typewriter, "chicken": chicken}
+SCENARIOS = {"muscleup": muscleup, "typewriter": typewriter}
 
 def make(name, **options):
     # build case

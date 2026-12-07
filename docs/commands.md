@@ -55,7 +55,7 @@ source ~/robotws/install/setup.bash
 
 Run one command. It loops until you press **Ctrl+C** (or close RViz); then
 run the next. The terminal prints each phase and when each arm reaches a
-limit. There are three demos.
+limit. There are two demos.
 
 ### Demo 1: the muscle-up, with sliders
 
@@ -96,17 +96,6 @@ amplitude*: how far each swing goes, from 0 (a plain pull-up, the start) to
 0.40 m. Left is the robot's left. The front view (`view:=muscleup.rviz`)
 shows the sideways motion best.
 
-### Demo 3: the chicken dance (in the pull-up)
-
-```bash
-ros2 launch muscleup final.launch.py case:=chicken view:=muscleup.rviz
-```
-
-The robot hangs with straight arms, pulls up, flaps both elbows out and in
-three times (shoulder roll 0.20 ↔ 1.2 rad), then lowers (12.5 s loop).
-While it flaps, the hands and the body stay fixed: only each arm's 7th
-degree of freedom (the elbow's swivel circle) moves.
-
 ## 4. Other options
 
 **Start the sliders somewhere else** (also the backup if a slider
@@ -128,7 +117,7 @@ ros2 launch muscleup final.launch.py case:=typewriter sideways:=0.2 view:=muscle
 
 | Option | Cases | Meaning |
 |---|---|---|
-| `case` | all | muscleup (default), typewriter, chicken |
+| `case` | all | muscleup (default), typewriter |
 | `view` | all | `muscleup_side.rviz` (default, side view) or `muscleup.rviz` (front view) |
 | `bottom`, `top` | muscleup | hang / support pelvis height, rel. bar (start −0.78 / +0.19) |
 | `offset` | muscleup | right bar minus left bar height, ±0.40 (start 0) |
