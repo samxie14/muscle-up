@@ -54,10 +54,10 @@ along the bar until a wrist limit stops it.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.55\linewidth]{shot_muscleup.png}
-\caption{The default muscleup in straight arm support, with the slider
-window. This was taken with an older slider window that also had a text
-readout.}
+\includegraphics[width=0.75\linewidth, trim=0 6 117 35, clip]{shot_muscleup.png}
+\caption{The default muscleup in RViz (side view), pressing up toward
+straight arm support, with the slider window at its start values: hang
+$-0.78$, support $+0.19$, bar offset 0.}
 \label{fig:muscleup}
 \end{figure}
 
@@ -363,11 +363,11 @@ picks the solution branch (which way elbows and palms face).
   lock so a straight arm can't get stuck or bend backwards.
 \item \textbf{Uneven bars}: the arm on the higher bar runs out first at the
   hang, the one on the lower bar in support, and the torso shifts toward
-  the high bar by itself.
+  the high bar by itself (Figure~\ref{fig:features}a).
 \item \textbf{Typewriter and a wrist limit}: swinging toward one hand, that
   forearm twists to keep the palm along the bar and its wrist roll hits
   $\pm1.97$\,rad from about $A = 0.20$; the torso stops short sideways
-  (Figure~\ref{fig:features}).
+  (Figure~\ref{fig:features}b, c).
 \item \textbf{Every slider at its extreme at once}: hands stay on, joints
   stay smooth, only the elbows sit at a limit, and it goes back to normal
   after a reset.
@@ -378,9 +378,24 @@ picks the solution branch (which way elbows and palms face).
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.55\linewidth]{plot_typewriter_020.png}
-\caption{Typewriter, $A = 0.20$. The wrist rolls sit flat at their
-$\pm1.97$ limit at the end of each swing.}
+\begin{minipage}[b]{0.32\linewidth}\centering
+\includegraphics[width=\linewidth, trim=625 6 117 190, clip]{shot_asym_muscleup.png}\\
+\small (a) Uneven bars
+\end{minipage}\hfill
+\begin{minipage}[b]{0.32\linewidth}\centering
+\includegraphics[width=\linewidth, trim=650 6 117 280, clip]{shot_typewriter.png}\\
+\small (b) Typewriter, $A = 0.27$
+\end{minipage}\hfill
+\begin{minipage}[b]{0.32\linewidth}\centering
+\includegraphics[width=\linewidth]{plot_typewriter_020.png}\\
+\small (c) Typewriter joints, $A = 0.20$
+\end{minipage}
+\caption{(a) The bar offset slider splits the bar into two short bars; each
+hand has its own grip target, so the IK is unchanged and one hand simply
+grips higher than the other. (b) Front view, the torso swung toward one
+hand. Past about $A = 0.20$ the near wrist roll is at its limit and the
+torso stops short sideways. (c) Recorded \texttt{/joint\_states}: the
+wrist rolls sit flat at their $\pm1.97$ limit at the end of each swing.}
 \label{fig:features}
 \end{figure}
 

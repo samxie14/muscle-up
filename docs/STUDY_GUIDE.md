@@ -1522,8 +1522,8 @@ straight arms on purpose. There one σ of `J_t` is already about as small as
 Only there, and the torso catches up as the arms bend.
 
 ![shot muscleup](images/shot_muscleup.png)
-*In support (t ≈ 7 s), slider window at the defaults. (Taken with an older
-version of the window that also showed a text readout under the sliders.)*
+*Pressing up toward support, side view, slider window at the defaults
+(hang −0.78, support +0.19, bar offset 0).*
 
 ![plot muscleup](images/plot_muscleup.png)
 *Default muscle-up, recorded in RViz: left arm dashed over the right (they
@@ -1548,6 +1548,10 @@ see as you drag it from 0 toward ±0.40:
 * Each hand has its own 5 grip rows and target, so nothing in the IK
   changes; the bars are drawn from the targets (two short bars when
   uneven).
+
+![shot asym muscleup](images/shot_asym_muscleup.png)
+*Uneven bars: the bar offset slider splits the bar into two short bars,
+one hand on each.*
 * Why the slider stops at ±0.40: past that the joints start to get
   restless and most of the loop is out of reach; nothing new to see.
 
@@ -1578,8 +1582,8 @@ What you see as you drag A up from 0:
   repeats.
 
 ![shot typewriter](images/shot_typewriter.png)
-*Typewriter at 0.20, front view: torso swung right. (Taken with an older
-version of the window that also showed a text readout under the slider.)*
+*Typewriter at A = 0.27, front view: torso swung toward one hand, past the
+point (about 0.20) where the near wrist roll reaches its limit.*
 
 ![plot typewriter 020](images/plot_typewriter_020.png)
 *Amplitude 0.20: the wrist rolls sit flat at their ±1.97 limit at the end of
