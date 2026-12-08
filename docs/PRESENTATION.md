@@ -11,9 +11,9 @@ the Jacobians and forward kinematics; (c) the IK and its priorities;
 (d) how we tuned the parameters; and every feature we think adds value.
 
 **Where the numbers come from.** Gains, limits and slider ranges are set in
-the code. Every other number was measured offline by a test script (not in
-the repo) that runs the package's own IK, scenarios and update loop without
-ROS. *(hand calc)* marks numbers worked out from others.
+the code; we tuned them by guess and check in RViz. Everything else is what
+we saw in RViz or in plots of a recorded `ros2 bag`. *(hand calc)* marks
+numbers worked out from others.
 
 ---
 
@@ -48,7 +48,7 @@ ROS. *(hand calc)* marks numbers worked out from others.
 | 8 | Wrap-up | | 0:30 |
 
 **To cut to about 6 minutes:** in part 3 say only the first and last
-sentence, in part 5 skip spacing, and in part 7 give only e_max and v_max.
+sentence, in part 5 skip the "seven pieces" paragraph, and in part 7 give only e_max and v_max.
 
 ### 1. What it is (0:00–0:45)
 
@@ -115,8 +115,8 @@ transition.
 > null space. When everything is reachable the second step changes
 > nothing, since the first answer already meets the grip. When the torso
 > target can't be reached, damped least squares would split the error and
-> let the hands slide. Our first version did exactly that, 13 centimeters
-> off the bar. The second step puts the hands back, so the torso takes all
+> let the hands slide. Our first version did exactly that: you could see
+> the hands slide along the bar. The second step puts the hands back, so the torso takes all
 > the error.
 >
 > Joint limits rank with the grip: if a joint would pass its limit, we add
@@ -129,34 +129,32 @@ transition.
 1. Drag **bottom** to about −0.95. Wait for "arm straight … out of reach"
    in the terminal. *Reset to start*.
 2. Drag **top** to about +0.35, through one support. *Reset to start*.
-3. **Bar offset** to +0.20 (front view helps), then **hand spacing** to
-   0.85. *Reset to start*.
+3. **Bar offset** to +0.20 (front view helps). *Reset to start*.
 
-> The default hang and support are the measured edges of reach, with the
-> arms nearly straight. I'll drag the hang lower. The arms go straight.
+> The default hang and support are the edges of reach, which we found by
+> moving the pelvis in RViz until the arms went straight. I'll drag the hang lower. The arms go straight.
 > That's our singularity: no joint can move the hand farther from the
-> shoulder, and the smallest singular value of the task Jacobian drops to
-> 0.006. The terminal says the arm is out of reach. The hands stay within
-> half a millimeter, the pelvis just stops at the edge, and nothing
-> chatters. When I reset, the bent-elbow goal bends the arms again and the
-> next loop is identical to the normal one. Same thing at the top, with
+> shoulder, and the smallest singular value of the task Jacobian goes to
+> zero. The terminal says the arm is out of reach. The hands stay on the
+> bar, the pelvis just stops at the edge, and nothing chatters. When I
+> reset, the bent-elbow goal bends the arms again and the next loop is the
+> normal one. Same thing at the top, with
 > the arms locked out in support.
 >
 > The bar offset splits the bar into two uneven bars. Nothing in the IK
 > changes, because each hand already has its own target. The arm on the
 > higher bar runs out first at the hang, the one on the lower bar in
-> support, and the torso shifts toward the high bar on its own. A wider
-> grip tilts the arms out and shrinks the reach.
+> support, and the torso shifts toward the high bar on its own.
 >
 > Seven pieces make this work. Three are from class: the damped inverse,
 > the primary-secondary structure, and the bent-elbow goal from Set 7. The
 > class never had a target that stays out of reach, so we added four: an
 > elbow lock at 1.30 radians so the arm can't get stuck straight or bend
 > backwards, a cap on the torso error, a cap on joint speed, and a rate
-> limit on the sliders. We took each one out, and every one breaks
-> something. Without damping, over a thousand velocity reversals a loop.
-> Without the second step, hands 5 centimeters off. Without both caps,
-> more than a meter off.
+> limit on the sliders. We added each one because something broke without
+> it. Without damping, the joints chatter every tick. Without the second
+> step, the hands slide off. Without the caps, the joints spin wildly when
+> the target is far out of reach.
 
 ### 6. Typewriter (6:30–7:15)
 
@@ -170,22 +168,21 @@ Drag the amplitude to 0.10, then 0.20, then 0.40; back to 0.
 > Swinging toward one hand, that forearm has to twist to keep the palm
 > along the bar, and the wrist roll hits its limit. Its limit row is
 > primary, so it holds, and the torso stops short sideways. The hands stay
-> within a millimeter.
+> on the bar.
 
 ### 7. How we tuned it (7:15–8:00)
 
 > For tuning, we started from the class values, lambda 20 from the
 > homework solutions, and gamma 0.05 and the joint-goal gain 5 from Set 7.
-> Then we swept each parameter offline, running our own IK and scenario
-> code without ROS and measuring the grip error, torso error, peak joint
-> speed and velocity reversals, which is how we count chatter. The torso
-> error cap is 0.10, the largest value that doesn't oscillate. At 0.15 we
-> get thousands of reversals. The speed cap is 2.5 radians per second,
-> just above the normal motion's 2.3 peak, so it never touches the normal
-> motion. We didn't just raise the damping, because that slows everything
-> down: gamma 0.1 already makes the normal torso lag 4 centimeters. And
-> the slider rate, 0.3 meters per second, is the normal motion's own peak
-> pelvis speed.
+> The rest was guess and check: change a value, run it in RViz with the
+> sliders at their extremes, and watch for the hands leaving the bar, the
+> torso oscillating, or joints chattering. The torso error cap is 0.10;
+> bigger values made the torso oscillate at the edge of reach. The speed
+> cap is 2.5 radians per second, just above the fastest joint in the normal
+> motion, so it never touches the normal motion. We didn't just raise the
+> damping, because that slows everything down: the torso visibly lagged
+> its path. And the slider rate, 0.3 meters per second, is the normal
+> motion's own peak pelvis speed.
 
 ### 8. Wrap-up (8:00–8:30)
 
@@ -248,8 +245,8 @@ J_t     = [J_p ; J_torso = [I₆ 0] ; waist rows of I₂₃]              19(+k)
 
 `PERP = [[1,0,0],[0,0,1]]` keeps ω_x, ω_z and drops ω_y (roll about the
 bar). The torso Jacobian is just `[I₆ 0]` because the pelvis velocity *is*
-the first 6 unknowns. `J_grip` is never singular (σ_min ≈ 0.20, even with
-straight arms) because the pelvis columns can always move the hands; the
+the first 6 unknowns. `J_grip` is never singular, even with straight arms,
+because the pelvis columns can always move the hands; the
 straight-arm singularity lives in `J_t` (§6, §14).
 
 ### Q4. How do you calculate forward kinematics?
@@ -305,13 +302,13 @@ waist second, joint goal last.**
   `q̇_c ≈ q̇_s`.
 * **When the torso target is out of reach**, damped least squares would
   split the error between torso and hands. The second line puts the hands
-  back, so the torso takes all of it. Measured at a −0.95 hang: hands
-  0.4 mm, torso 170 mm short. Without the second line: hands 54 mm off.
+  back, so the torso takes all of it. Without the second line the hands
+  slide off when the target is out of reach.
 * **Why the grip rows are in task t too:** so the secondary picks a torso
-  motion the hands can follow. Without them the torso missed by up to
-  76 cm in the normal motion.
-* **Our first version used equal weights** (one solve): the hands slid
-  126 mm along the bar at a −1.00 hang. That's why we went to priorities.
+  motion the hands can follow. Without them the torso wandered far off its
+  path even in the normal motion.
+* **Our first version used equal weights** (one solve): out of reach, the
+  hands slid along the bar. That's why we went to priorities.
 * **Weights exist only inside the joint goal:** `K` = 3 shoulder roll
   (elbows tucked), 1 shoulder yaw, wrists and waist, 0.1 elbow (bend back,
   but don't fight the press), 0 shoulder pitch (left to the tasks) (§10,
@@ -321,40 +318,39 @@ waist second, joint goal last.**
 
 **No, and on purpose: the sliders make the torso target unreachable.** The
 grip always wins and the torso stops at the edge of reach, then recovers
-when the target comes back (next loop identical to normal, to 1e-11 rad).
-The only thing we can't handle is a target that makes the **grip** itself
-impossible: hand spacing past about 0.90 m. So that slider stops at 0.85
-(§17).
+when the target comes back (the next loop is the normal one).
+The slider ranges never make the **grip** itself impossible, so the
+primary can always be met (§17).
 
 ### Q9. What singularities, and how do you handle them?
 
 **A straight arm: no joint can move the hand farther from the shoulder.**
-The smallest σ of `J_t` is 0.022 at the default hang and 0.0059 at −0.95.
-Seven pieces handle it. From class: the damped inverse, primary/secondary,
+The smallest σ of `J_t` gets small near the default hang and goes to 0
+past it. Seven pieces handle it. From class: the damped inverse, primary/secondary,
 the bent-elbow goal (Set 7 3(c)). Ours, because class never had a target
 that *stays* out of reach: the elbow lock at 1.30 rad (straight is 1.45,
 the URDF allows 2.09 = bent backwards), the torso error cap, the speed cap,
-and the slider rate limit. Each one, taken out, breaks something we
-measured (§17.3).
+and the slider rate limit. We added each one because something broke
+without it.
 
 ### Q10. How did you tune the parameters?
 
-**Start from the class values, then sweep each one offline and pick it
-from measured numbers.** A test script runs our own IK, scenarios and
-update loop without ROS and records, every tick, the grip error, torso
-error, fastest joint and velocity reversals (our count of chatter).
+**Start from the class values, then guess and check in RViz.** Change a
+value, run it with the sliders at their extremes, and watch for three
+things: the hands leaving the bar, the torso oscillating or lagging, and
+joints chattering.
 
 | Parameter | Value | How we picked it |
 |---|---|---|
 | λ | 20 /s | hw5/hw6 solutions; 50 ms time constant |
 | λ_s | 5 /s | Set 7 |
-| γ_t | 0.05 | Set 7 3(b). Smaller chatters (no damping: 1135 reversals per loop at −0.95); 0.1 already lags the normal torso 42 mm, 0.2 lags 95 mm |
+| γ_t | 0.05 | Set 7 3(b). Without damping the joints chatter at straight arms; bigger values made the torso lag in every motion |
 | γ_p | 0.02 | the grip Jacobian is never singular, so small damping keeps the grip nearly exact |
-| e_max | 0.10 | swept 0.02–0.20 with every slider at its extreme: the largest value with no oscillation (0.15 → 2924 reversals) |
-| v_max | 2.5 | just above the normal motion's 2.30 rad/s peak, so it never acts normally (1.5 → 48 mm lag) |
-| elbow lock | 1.30 rad | 99.7 % of full reach *(hand calc)*; at 1.45 the elbow can get stuck |
+| e_max | 0.10 | bigger values made the torso oscillate at the edge of reach; 0.10 stayed calm |
+| v_max | 2.5 | just above the fastest joint in the normal motion, so it never acts normally; lower values slowed the press |
+| elbow lock | 1.30 rad | still looks straight; at 1.45 the elbow can get stuck |
 | K elbow | 0.1 | enough to bend the arm back after straight, not enough to fight the press |
-| BOTTOM, TOP | −0.78, +0.19 | measured edges of reach: arms as straight as they get with nothing locked |
+| BOTTOM, TOP | −0.78, +0.19 | found in RViz: moved the pelvis until the arms went straight |
 | slider rate | 0.3 m/s | the normal motion's own peak pelvis speed |
 
 ### Q11. How do you generate the trajectory and timing?
@@ -363,7 +359,7 @@ error, fastest joint and velocity reversals (our count of chatter).
 cubic splines, a 13 s loop.** Interior waypoints get the average of their
 neighbors' slopes so the body flows through PULL and DIP; holds and the
 ends get zero velocity. Pelvis x is chosen to keep the center of mass
-within about 2.4 cm of the bar's vertical plane (§16).
+roughly over the bar (§16).
 
 ### Q12. What's from class and what's yours?
 
@@ -391,7 +387,6 @@ velocity fed forward so `ẋ_d` is still the true derivative of `x_d`.
 | bottom (muscle-up) | −1.20 to −0.50 | −0.78 | pelvis z at the 3 HANG waypoints | straight arms at the hang |
 | top (muscle-up) | −0.05 to +0.60 | +0.19 | pelvis z at the 2 SUPPORT waypoints | arms locked out in support |
 | bar offset dz (muscle-up) | ±0.40 | 0 | every waypoint: left grip z = −dz/2, right grip z = +dz/2 | one arm runs out before the other |
-| hand spacing w (muscle-up) | 0.25 to 0.85 | 0.44 | every waypoint: each grip at w/2 from center | arms tilt out, reach shrinks |
 | side to side A (typewriter) | 0 to 0.40 | 0 | pelvis y = A × (0, 0, 0, 0, +1, −1, +1, −1, 0, 0, 0) per waypoint | wrist roll limit |
 
 ### How they work, every 10 ms
@@ -412,7 +407,7 @@ velocity fed forward so `ẋ_d` is still the true derivative of `x_d`.
 2. Every tick the node moves its own copy toward that value by at most
    `0.3 m/s × 0.01 s = 3 mm`, and records the rate it moved at.
 3. `Scenario.knob()` writes the values into the waypoint table
-   (`heights`, `offset`, `spacing`, `shift`) and stores the rates.
+   (`heights`, `offset`, `shift`) and stores the rates.
 4. `Scenario.target(t)` splines the updated waypoints into `x_d`, `ẋ_d`,
    and adds the slider rates to `ẋ_d`.
 5. `G1.step()` runs exactly as it would for a fixed trajectory.
@@ -425,14 +420,13 @@ velocity fed forward so `ẋ_d` is still the true derivative of `x_d`.
    The instructions ask about "user or random inputs": this is ours.
 2. **The target stays continuous, with bounded speed.** Without the rate
    limit, one mouse move can jump a slider 0.5 m: a step in `x_d`. For the
-   offset and spacing that's a step in the **grip** target, which is
-   primary and uncapped. Measured with every slider jumped at once: hands
-   58 cm off the bar, 223 rad/s. With the limit, a target never moves
+   bar offset that's a step in the **grip** target, which is
+   primary and uncapped. Before we had the limit, a slider jump threw the
+   hands off the bar for a moment. With the limit, a target never moves
    faster than 0.3 m/s, which is the normal muscle-up's own peak pelvis
-   speed. So a drag never asks for anything faster than the motion we
-   already verified.
+   speed. So a drag never asks for anything faster than the normal
+   motion.
 3. **`ẋ_d` stays the true derivative of `x_d`** (feedforward):
-   * spacing: grip y = ±w/2, so `ẋ_d` gets `±ẇ/2`;
    * offset: grip z = ∓dz/2, so `ẋ_d` gets `∓ḋz/2`;
    * typewriter: `y = A u(t)`, so `ẏ = Ȧ u + A u̇`; the spline gives
      `A u̇`, we add `Ȧ u`;
@@ -446,13 +440,13 @@ velocity fed forward so `ẋ_d` is still the true derivative of `x_d`.
    "too low" case, one slider sweeps from in reach, through the
    singularity, to 42 cm past it and back, live, so you also see the
    recovery.
-5. **The ranges are measured, not arbitrary.** The starts are the measured
-   edges of reach. Each end is either measured (where chatter starts, or
-   where the grip becomes impossible) or set well past reach to show that
-   the size of the impossible request doesn't matter: a −0.95 and a −3.0
-   hang behave the same (§19.4).
-6. **No hidden state.** After *reset to start*, every full loop is
-   identical to the normal muscle-up (to 1e-11 rad).
+5. **The ranges aren't arbitrary.** The starts are the edges of reach we
+   found in RViz. Each end is either where the grip becomes impossible or
+   set well past reach to show that the size of the impossible request
+   doesn't matter: because of the error cap, a hang far past reach looks
+   the same as one just past it.
+6. **No hidden state.** After *reset to start*, the next full loop is the
+   normal muscle-up again.
 7. **Thread safety.** Tk writes and the node reads a dict of floats; each
    value is replaced in one assignment, so no lock is needed. If Tk can't
    open, the node logs a warning and runs at the start values.
@@ -473,51 +467,43 @@ velocity fed forward so `ẋ_d` is still the true derivative of `x_d`.
 * **"Why a clip, not a filter?"** The IK only needs a continuous target
   with bounded speed and a matching `ẋ_d`. A clip gives exactly that with
   a known worst-case speed; a filter would also work.
-* **"Does the bar really move?"** For offset and spacing the grip targets
+* **"Does the bar really move?"** For the bar offset the grip targets
   move, and the bars are drawn from them. To the IK it's a moving bar,
   tracked with its velocity fed forward.
 * **"How do you know it's out of reach?"** The terminal prints "arm
   straight (elbow at the lockout): out of reach" once per loop, and in RViz
   the arms are straight and the torso stops short.
-* **"Why does hand spacing stop at 0.85?"** Past about 0.90 m the hands
-  can't both reach the bar for any pelvis pose, so the primary itself is
-  impossible and nothing lower can take the error (§17.6).
 
 ---
 
 ## Numbers to have ready
 
-| Default muscle-up (§18.1) | |
+| Set in the code | |
 |---|---|
-| hands on the bar | worst 0.2 mm |
-| torso | worst 17 mm, in z, lowering into the hang (damping near straight arms: σ_min of `J_t` 0.022 < γ_t 0.05) |
-| elbows at hang / support | 0.95 / 1.05 rad (straight 1.45, our lock 1.30) |
-| joints | max 2.30 rad/s, no reversals, no limits reached |
-| waist | ≤ 0.003 rad |
+| tick / rate | dt = 0.01 s, 100 Hz |
+| gains | λ = 20, λ_s = 5, K = 3 shoulder roll, 1 yaw/wrists/waist, 0.1 elbow, 0 shoulder pitch |
+| damping | γ_t = 0.05, γ_p = 0.02 |
+| caps | e_max = 0.10 (so λ·e_max = 2 m/s), v_max = 2.5 |
+| elbow | 0 = bent 90°, straight 1.45, URDF max 2.09, our lock 1.30 |
+| default hang / support | pelvis −0.78 / +0.19 m from the bar (edges of reach) |
+| grip | hands ±0.22 m along the bar; bar radius 1.6 cm at z = 1.6 m |
+| wrist roll limit | ±1.97 rad (stops the typewriter from about A = 0.20) |
 
-| Held past reach (§17.4) | Hands | Torso short | Notes |
-|---|---|---|---|
-| bottom −0.95 | 0.4 mm | 170 mm | both elbows at 1.30; back within 10 mm 0.06 s after reset |
-| bottom −3.0 | 0.4 mm | 2.2 m | the same behavior: the error cap |
-| top +0.35 | 0.5 mm | 157 mm | waist 0.008 rad; back within 10 mm in 0.04 s |
-| bar offset +0.20 | 0.4 mm | 97 mm | right elbow locks at the hang, left in support; torso 49 mm toward the high bar |
-| spacing 0.85 | 1.5 mm | 189 mm | pelvis stops at −0.61 / +0.03 instead of −0.78 / +0.19 |
-| every slider at its extreme | 1.4 mm | 0.80 m | 2.94 rad/s, 17 reversals in 55 s; normal after reset |
-
-| Typewriter amplitude (§18.3) | Torso short sideways | At a limit |
-|---|---|---|
-| 0.15 | 21 mm | none |
-| 0.20 | 38 mm | near wrist roll (±1.97) |
-| 0.40 | 243 mm | near wrist roll; hands ≤ 0.7 mm throughout |
-
-| Removed (§17.3) | What happens |
+| Hand calcs | |
 |---|---|
-| damping | 1135 velocity reversals per loop at −0.95 |
-| primary correction | hands 54 mm off at −0.95 |
+| damped gain peak | 1/(2γ_t) = 10 instead of 1/σ → ∞ |
+| feedback lag while dragging heights | 0.3 / λ = 15 mm |
+| uncapped feedback at a −1.5 hang | λ × 0.72 m ≈ 14 m/s |
+| a yanked slider, −0.78 → −1.20 | 0.42 / 0.3 ≈ 1.4 s |
+
+| What we saw without each piece | |
+|---|---|
+| damping | joints chatter every tick at straight arms |
+| primary correction | hands slide off the bar out of reach |
 | bend goal | elbow stays at the lock; never returns to normal |
-| elbow lock + bend goal | elbow runs to 2.09, bent backwards, stays |
-| both caps (at −3.0) | hands 1.27 m off, 232 rad/s |
-| slider rate limit | hands 58 cm off, 223 rad/s |
+| elbow lock + bend goal | elbow goes past straight, bent backwards, stays |
+| caps | joints spin very fast far out of reach |
+| slider rate limit | a slider jump throws the hands off the bar |
 
 **Not modeled:** forces and torques, dynamics and swinging, collisions with
 the bar, finger contact. **Next steps if asked:** a static torque check per

@@ -2,8 +2,7 @@
 
 The Unitree G1 hangs from a bar and does a muscle-up, and two demos push
 it to its limits: the muscle-up (sliders change the hang and support
-heights, the bar offset and the hand spacing live, past where straight arms
-can reach) and the typewriter (a pull-up that swings side to side along the
+heights and the bar offset live, past where straight arms can reach) and the typewriter (a pull-up that swings side to side along the
 bar; a slider sets how far).
 
 * **How to run every case:** [`commands.md`](commands.md)

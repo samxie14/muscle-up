@@ -67,14 +67,12 @@ By default the arms are as straight as they can get while still in range:
 the hang is at −0.78 and the support at +0.19 (elbows about 0.95 / 1.05 rad,
 torso within about 17 mm).
 
-A **slider window** opens with four sliders:
+A **slider window** opens with three sliders:
 
 * *bottom*: the pelvis height in the hang.
 * *top*: the pelvis height in support.
 * *bar offset*: splits the bar into two uneven bars (+: right bar higher,
   −: left bar higher). Each bar moves half the offset, up to ±0.40.
-* *hand spacing*: the distance between the hands along the bar (0.25 to
-  0.85, default 0.44).
 
 Drag Bottom below −0.80 (too low: arms straight) and Top above +0.21 (too
 high: arms locked out) to test both limits in one motion. When an arm goes
@@ -121,7 +119,6 @@ ros2 launch muscleup final.launch.py case:=typewriter sideways:=0.2 view:=muscle
 | `view` | all | `muscleup_side.rviz` (default, side view) or `muscleup.rviz` (front view) |
 | `bottom`, `top` | muscleup | hang / support pelvis height, rel. bar (start −0.78 / +0.19) |
 | `offset` | muscleup | right bar minus left bar height, ±0.40 (start 0) |
-| `spacing` | muscleup | distance between the hands, 0.25 to 0.85 (start 0.44) |
 | `sideways` | typewriter | side-to-side amplitude, 0 to 0.40 (start 0) |
 
 A case ignores options it doesn't take.

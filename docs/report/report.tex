@@ -17,14 +17,6 @@
 \setlength{\floatsep}{8pt plus 2pt minus 2pt}
 \setlength{\intextsep}{8pt plus 2pt minus 2pt}
 
-% Placeholder box for screenshots still to be taken
-\newlength{\phw}\newlength{\phh}
-\newcommand{\placeholder}[2][0.9\linewidth]{%
-  \setlength{\phw}{#1}\addtolength{\phw}{-2\fboxsep}\addtolength{\phw}{-2\fboxrule}%
-  \setlength{\phh}{0.5\phw}%
-  \fbox{\parbox[c][\phh][c]{\phw}{\centering\small\color{gray}
-  Screenshot to add\\[4pt]#2}}}
-
 % Frame prefix, e.g. \fr{o}p_{l-o}
 \newcommand{\fr}[1]{{}^{#1}|}
 
@@ -34,12 +26,6 @@
 
 \begin{document}
 \maketitle
-
-\noindent\textbf{Where the draft items are:} (a) the nominal algorithm is
-Section~\ref{sec:ik} (Algorithm box), (b) the math is Sections~\ref{sec:tasks}
-and~\ref{sec:alg}, (c) the list of special features and edge cases is
-Section~\ref{sec:features}, and (d) the link to our code is
-Appendix~\ref{app:code}.
 
 \section{Introduction and Objectives}
 
@@ -54,34 +40,24 @@ base floats and the hands are the only fixed points: the body only moves
 because the pelvis moves. A real hand rolls around a bar, and in a muscleup
 the wrists have to turn over the top of it, so the grip can't fix the whole
 hand. There's no dynamics, but gravity still matters for what is
-believable: we pick the pelvis path so the center of mass stays within
-about 2.4\,cm of the bar's vertical plane, since hands that can roll on the
+believable: we pick the pelvis path so the center of mass stays roughly
+over the bar, since hands that can roll on the
 bar can't hold an off-center body.
 
-The inputs are live sliders. They move the hang and support heights, split
-the bar into two uneven bars, and change the hand spacing, on purpose past
+The inputs are live sliders. They move the hang and support heights, and split
+the bar into two uneven bars, on purpose past
 where the arms can reach. What we think makes this project special is that
-case: the hands stay on the bar (worst 1.4\,mm off), the torso stops at the
+case: the hands stay on the bar, the torso stops at the
 edge of reach, and when the target comes back the motion is the normal one
 again. A second demo, the typewriter, does a pullup and swings side to side
 along the bar until a wrist limit stops it.
 
 \begin{figure}[htbp]
 \centering
-\begin{minipage}[b]{0.32\linewidth}\centering
-\placeholder[\linewidth]{Side view, hang ($t \approx 1$\,s)}\\
-\small (a) Hang
-\end{minipage}\hfill
-\begin{minipage}[b]{0.32\linewidth}\centering
-\placeholder[\linewidth]{Side view, transition ($t \approx 4.5$\,s), wrists over the bar}\\
-\small (b) Transition
-\end{minipage}\hfill
-\begin{minipage}[b]{0.32\linewidth}\centering
-\includegraphics[width=\linewidth]{shot_muscleup.png}\\
-\small (c) Support, with the slider window
-\end{minipage}
-\caption{The default muscleup. (c) was taken with an older slider window
-that also had a text readout.}
+\includegraphics[width=0.55\linewidth]{shot_muscleup.png}
+\caption{The default muscleup in straight arm support, with the slider
+window. This was taken with an older slider window that also had a text
+readout.}
 \label{fig:muscleup}
 \end{figure}
 
@@ -120,8 +96,9 @@ it is what moves the body, and what gives when a target is out of reach.
 Each arm has 7 joints for 5 grip constraints, so it is redundant by 2. The
 workspace is set by arm length: with the default grip the pelvis can go
 from 0.78\,m below the bar to 0.19\,m above it with the arms nearly
-straight. We measured those two edges and use them as the default hang and
-support; a wider grip or uneven bars shrink the range. We use Unitree's G1
+straight. We found those two edges by moving the pelvis in RViz until the
+arms went straight, and use them as the default hang and
+support; uneven bars shrink the range. We use Unitree's G1
 URDF with the Dex3 three finger hands (\texttt{g1\_29dof\_hands.urdf}), the
 same as the course's \texttt{g1\_29dof.urdf} from pelvis to wrists, and
 didn't edit it. In code we lower the elbow's upper limit from 2.09 to
@@ -191,9 +168,8 @@ $(\pm1.2, -0.45, 0)$ and waist 0 have $K = 1$ so the forearm doesn't unwind.
 
 \paragraph{Conflicts.} The tasks aren't always achievable; the sliders
 make that happen on purpose. The grip wins and the torso stops at the edge
-of reach. The one conflict we can't handle is an impossible grip: hand
-spacing past about 0.90\,m, where no pelvis pose lets both hands reach.
-Nothing below the primary can take that error, so the slider stops at 0.85.
+of reach. The slider ranges never make the grip itself impossible, so the
+primary can always be met.
 
 \section{Algorithm, Implementation, and Mathematical Details}
 \label{sec:alg}
@@ -236,8 +212,8 @@ at four waypoints, back to center, lower (13\,s).
 moves its copy of each slider toward the window's value by at most
 $0.3\,\text{m/s} \times dt$, then rewrites the waypoints (Table~\ref{tab:sliders}).
 The slider rate is fed forward into $\dot x_d$, so $\dot x_d$ is still the
-derivative of $x_d$: the grips get $\pm\dot w/2$ (spacing) and $\mp\dot{dz}/2$
-(offset), and the typewriter's $y = A\,u(t)$ gets $\dot A\,u$ on top of the
+derivative of $x_d$: the grips get $\mp\dot{dz}/2$
+(bar offset), and the typewriter's $y = A\,u(t)$ gets $\dot A\,u$ on top of the
 spline's $A\,\dot u$. The height sliders aren't fed forward, and the feedback
 absorbs it (at most about $0.3/\lambda = 15$\,mm of lag while dragging). The
 rate limit, 0.3\,m/s, is the muscleup's own peak pelvis speed, so a drag
@@ -252,12 +228,11 @@ Slider & Range (m) & Start & Changes \\
 Hang height & $-1.20$ to $-0.50$ & $-0.78$ & pelvis $z$ at the HANG waypoints \\
 Support height & $-0.05$ to $+0.60$ & $+0.19$ & pelvis $z$ at the SUPPORT waypoints \\
 Bar offset $dz$ & $\pm 0.40$ & 0 & right grip up $dz/2$, left grip down $dz/2$ \\
-Hand spacing $w$ & 0.25 to 0.85 & 0.44 & each grip $w/2$ from center along $y$ \\
 Typewriter amplitude $A$ & 0 to 0.40 & 0 & pelvis $y$ swing \\
 \bottomrule
 \end{tabular}
-\caption{Sliders. The starts $-0.78$ and $+0.19$ are the measured edges of
-reach, and the far ends are about 41\,cm past reach.}
+\caption{Sliders. The starts $-0.78$ and $+0.19$ are the edges of reach we
+found in RViz, and the far ends are well past reach.}
 \label{tab:sliders}
 \end{table}
 
@@ -293,8 +268,8 @@ with column blocks pelvis $v_o$, pelvis $\omega_o$, this chain's 10 joints,
 and the other arm's 7. The grip Jacobian $J_{\text{grip}}$ is $10\times23$,
 $J_p$ is $10\times23$ plus a row per locked joint, and $J_t$ is
 $19\times23$ plus those rows. The pelvis columns alone can move both hands
-any way, so $J_{\text{grip}}$ is never singular (singular values 3.0 down to
-0.20, still 0.196 with straight arms).
+any way (a pelvis translation moves both grip points the same), so
+$J_{\text{grip}}$ doesn't lose rank even with straight arms.
 
 \paragraph{Reference velocity and damped inverse.} Every task uses the
 lecture's
@@ -322,9 +297,9 @@ the primary, since $J_{\text{grip}}$ is never singular.
   waist) from the FK and error of the last tick. Cap the torso error at
   $e_{\max} = 0.10$ (m and rad).
 \item Joint goal: $\dot q_g = \lambda_s K (q_{\text{goal}} - q)$, zero on the pelvis.
-\item Secondary: \hfill $\dot q_t = J_t^\dagger\, \dot x_{r,t} + (I_N - J_t^\dagger J_t)\, \dot q_g$
-\item Speed cap: \hfill $\dot q_t \leftarrow \dot q_t \cdot \min\!\left(1,\ v_{\max} / f(\dot q_t)\right)$, \quad $v_{\max} = 2.5$
-\item Primary: \hfill $\dot q_c = J_p^\dagger\, \dot x_{r,p} + (I_N - J_p^\dagger J_p)\, \dot q_t$
+\item Secondary: $\dot q_t = J_t^\dagger\, \dot x_{r,t} + (I_N - J_t^\dagger J_t)\, \dot q_g$
+\item Speed cap: $\dot q_t \leftarrow \dot q_t \cdot \min\!\left(1,\ v_{\max} / f(\dot q_t)\right)$, \quad $v_{\max} = 2.5$
+\item Primary: $\dot q_c = J_p^\dagger\, \dot x_{r,p} + (I_N - J_p^\dagger J_p)\, \dot q_t$
 \item If a joint would land past a limit, add its row to the primary and go
   back to 3 (at most 8 times).
 \item Integrate $p_o \mathrel{+}= dt\, v_o$, $R_o \leftarrow \mathrm{Rot}(\omega_o, |\omega_o| dt)\, R_o$,
@@ -346,8 +321,8 @@ J_p \dot q_c = J_p J_p^\dagger \dot x_{r,p} + (J_p - J_p J_p^\dagger J_p)\,\dot 
 since $J_p J_p^\dagger \approx I$ for small $\gamma_p$. So the grip is met
 every tick and the torso takes all of the error. We keep the grip rows in
 task $t$ too, so the secondary looks for a torso motion the hands can
-follow. Without them the torso missed by up to 76\,cm in the normal
-muscleup.
+follow. When we tried it without them, the torso wandered far off its path
+even in the normal muscleup.
 
 \paragraph{Joint limits and the elbow lock.}
 \label{sec:lim}
@@ -355,11 +330,11 @@ A joint that would pass its limit gets a primary row
 $\dot x_r = (q_{\text{lim}} - q_i)/dt$, and its rate is then written in
 directly, since the damped solve only meets a row approximately. Every tick
 starts with no lock rows, so a joint leaves its limit as soon as nothing
-pushes it there. Overshoot was 0.0000\,rad in every run. The G1 elbow is 0
+pushes it there. The G1 elbow is 0
 when bent $90^\circ$ and 1.45\,rad when straight, but the URDF allows 2.09,
 which bends the arm backwards. At exactly 1.45 the elbow column stops
 changing the reach and an arm stopped there can get stuck, so we lowered
-the limit to 1.30\,rad (99.7\% of full reach).
+the limit to 1.30\,rad, which still looks straight.
 
 \paragraph{Error cap and speed cap.} $\dot x_r = \dot x_d + \lambda e$
 assumes the target can be reached. If it can't, $\lambda e$ keeps growing
@@ -371,7 +346,7 @@ still gets what it needs. Neither does anything in the normal muscleup.
 
 \paragraph{Startup.} From an arms-up guess we run 300 steps with
 $\lambda = 1/dt$ and zero desired velocity, so each step moves $J^\dagger e$:
-Newton-Raphson with $c = 1$. The grips end within 7.5\,$\mu$m, and the guess
+Newton-Raphson with $c = 1$. The grips converge onto the bar, and the guess
 picks the solution branch (which way elbows and palms face).
 
 \section{Particular Features and Cases Handled}
@@ -383,197 +358,102 @@ picks the solution branch (which way elbows and palms face).
   scripted roll, and the fixed fingers stay wrapped.
 \item \textbf{Straight arm singularity} (hang too low, support too high):
   hands stay on, torso stops at the edge of reach, no chatter, and full
-  recovery (Table~\ref{tab:reach}).
+  recovery (Section~\ref{sec:analysis}).
 \item \textbf{Joint limits} as primary rows (zero overshoot), and the elbow
   lock so a straight arm can't get stuck or bend backwards.
 \item \textbf{Uneven bars}: the arm on the higher bar runs out first at the
   hang, the one on the lower bar in support, and the torso shifts toward
-  the high bar by itself (49\,mm at $\pm0.20$).
-\item \textbf{Hand spacing}: a wider grip tilts the arms out; at 0.85 the
-  pelvis stops at $-0.61$ / $+0.03$ instead of $-0.78$ / $+0.19$.
+  the high bar by itself.
 \item \textbf{Typewriter and a wrist limit}: swinging toward one hand, that
   forearm twists to keep the palm along the bar and its wrist roll hits
   $\pm1.97$\,rad from about $A = 0.20$; the torso stops short sideways
-  (Figure~\ref{fig:features}b).
-\item \textbf{Every slider at its extreme at once}: hands within 1.4\,mm,
-  fastest joint 2.94\,rad/s, 17 reversals in 55\,s, only the elbows at a
-  limit, normal again after a reset (Figure~\ref{fig:features}a).
+  (Figure~\ref{fig:features}).
+\item \textbf{Every slider at its extreme at once}: hands stay on, joints
+  stay smooth, only the elbows sit at a limit, and it goes back to normal
+  after a reset.
 \item \textbf{Live, rate limited sliders} with their rates fed forward, and
-  \textbf{repeatability}: every loop matches the last to
-  $3\times10^{-12}$\,rad, and after a reset matches the normal muscleup to
-  $10^{-11}$\,rad.
+  \textbf{repeatability}: every loop looks the same as the last, and after a
+  reset it is the normal muscleup again.
 \end{enumerate}
 
 \begin{figure}[htbp]
 \centering
-\begin{minipage}[b]{0.32\linewidth}\centering
-\includegraphics[width=\linewidth]{plot_all_sliders.png}\\
-\small (a) Every slider jumped to its extreme at $t \approx 3.4$\,s
-\end{minipage}\hfill
-\begin{minipage}[b]{0.32\linewidth}\centering
-\includegraphics[width=\linewidth]{plot_typewriter_020.png}\\
-\small (b) Typewriter, $A = 0.20$
-\end{minipage}\hfill
-\begin{minipage}[b]{0.32\linewidth}\centering
-\placeholder[\linewidth]{Front view, bar offset $+0.20$: two short bars,
-right arm straight at the hang, torso shifted toward the higher bar}\\
-\small (c) Uneven bars
-\end{minipage}
-\caption{(a) The elbows take turns at the 1.30 lock, the pelvis tops out at
-1.50\,m (command 2.20) and bottoms at 1.18\,m (command 0.40), and the joints
-stay smooth. (b) The wrist rolls sit flat at their $\pm1.97$ limit at the
-end of each swing.}
+\includegraphics[width=0.55\linewidth]{plot_typewriter_020.png}
+\caption{Typewriter, $A = 0.20$. The wrist rolls sit flat at their
+$\pm1.97$ limit at the end of each swing.}
 \label{fig:features}
 \end{figure}
 
 \section{Analysis}
+\label{sec:analysis}
 
-\paragraph{Metrics.} Most numbers come from a test script that runs our own
-\texttt{G1} class, scenarios and update loop without ROS and logs every
-tick: grip error (hands on the bar), torso error (lag or stopping short),
-fastest joint, and \emph{velocity reversals}, a joint whose velocity flips
-sign between two ticks while both are above 0.05\,rad/s, which is how we
-count chatter. Unless we say otherwise a number is the worst over the
-second 13\,s loop.
+\paragraph{How we checked.} Everything here is from watching RViz and from
+plots of a recorded \texttt{ros2 bag} of \texttt{/joint\_states}, the same
+way as in the homeworks. We looked for three things: the hands staying on
+the bar, the torso following its path or stopping cleanly, and the joints
+moving smoothly (no chatter, no jumps).
 
-\paragraph{Nominal motion.} In the default muscleup the grip is never more
-than 0.2\,mm off and the torso at most 17.4\,mm, mostly in $z$ while
-lowering into the hang. The fastest joint is the elbow at 2.30\,rad/s,
-there are no reversals, no joint reaches a limit, and the waist stays under
-0.003\,rad. The 17\,mm is at the hang, where the smallest singular value of
-$J_t$ (0.022) is already below $\gamma_t = 0.05$, so the damping gives up a
-little tracking there to keep the joints smooth.
+\paragraph{Nominal motion.} In the default muscleup the hands stay on the
+bar, the waist stays straight and no joint reaches a limit. The torso lags
+its target a little at the bottom of the hang. That is the damping at work:
+with the arms nearly straight one singular value of $J_t$ is already small
+compared to $\gamma_t = 0.05$, so the solver gives up a bit of tracking
+there to keep the joints smooth.
 
-\paragraph{Out of reach.} At a $-0.95$ hang the smallest singular value of
-$J_t$ drops to 0.0059, so the damped gain in that direction is
-$0.0059/(0.0059^2 + 0.05^2) \approx 2.3$ instead of $1/0.0059 \approx 170$.
-Table~\ref{tab:reach} shows every edge case held past reach.
-
-\begin{table}[htbp]
-\centering\small
-\begin{tabular}{@{}lcccc@{}}
-\toprule
-Command & Hands & Torso short & Reversals & Back within 10\,mm \\
-\midrule
-Hang $-0.95$ & 0.4\,mm & 170\,mm & 0 & 0.06\,s \\
-Hang $-3.0$ & 0.4\,mm & 2.2\,m & 4 & \\
-Support $+0.35$ & 0.5\,mm & 157\,mm & 0 & 0.04\,s \\
-Bar offset $\pm0.40$ & 0.5\,mm & 196\,mm & 2 & \\
-Spacing 0.85 & 1.5\,mm & 189\,mm & 0 & \\
-Typewriter $A = 0.20$ & 0.4\,mm & 38\,mm & 7 & \\
-Typewriter $A = 0.40$ & 0.7\,mm & 243\,mm & 20 & \\
-\bottomrule
-\end{tabular}
-\caption{Targets held past reach for a whole loop. The pelvis stops where
-the elbows hit the lock (or the wrist roll its limit), and joints stay near
-2.5\,rad/s. A $-3.0$ hang behaves like $-0.95$ because of the error cap.}
-\label{tab:reach}
-\end{table}
+\paragraph{Out of reach.} Pushing the hang slider below $-0.78$ makes the
+arms go straight and the smallest singular value $s$ of $J_t$ go toward 0.
+With the damped inverse the gain in that direction is
+$s/(s^2 + \gamma_t^2) \le 1/(2\gamma_t) = 10$ instead of $1/s$, which blows
+up. In RViz the hands stay on the bar, the torso stops where the elbows hit
+the 1.30 lock, and as soon as the slider comes back the motion is the
+normal one again. The same happens with the support too high, a large bar
+offset and a large typewriter amplitude (there the wrist roll
+limit stops it). Because of the error cap, a hang far past reach looks the
+same as one just past it.
 
 \paragraph{Comparison with equal weights.} Our first version put every row
 in one damped least squares solve with equal weights. Out of reach, the
-error got split between pelvis and hands and the hands slid along the bar:
-23, 126 and 238\,mm at hangs of $-0.85$, $-1.00$ and $-1.50$. With the grip
-first it is 0.3, 0.3 and 0.4\,mm.
+error got split between pelvis and hands and the hands visibly slid off the
+bar. With the grip as the primary task they stay on.
 
 \paragraph{What each piece buys.} Seven pieces handle out of reach targets.
 Three are from class (damped inverse, primary/secondary, the bent elbow
 goal); the class never had a target that stays out of reach, so we added
-the other four. We took each one out in turn:
+the other four. While building it we saw what happens without each:
 
 \begin{table}[htbp]
 \centering\small
 \begin{tabular}{@{}lp{0.64\linewidth}@{}}
 \toprule
-Piece removed & What happens \\
+Piece & What we saw without it \\
 \midrule
-Damped inverse & 1135 reversals per loop at a $-0.95$ hang; 10\,594 with every slider maxed \\
+Damped inverse & joints chatter back and forth every tick once the arms are straight \\
 Elbow bend goal & elbow stays at the lock and the motion never goes back to normal \\
-Primary step (step 5) & hands 54\,mm off at $-0.95$; 145\,mm with every slider maxed \\
-Elbow lock at 1.30 & elbow reaches 1.39; with the bend goal also off it ends bent backwards at 2.09 \\
-Torso error cap & 2924 reversals at $e_{\max} = 0.15$; with no cap the waist folds to its limit \\
-Speed cap & 12\,rad/s at a $-3.0$ hang; 7.7\,rad/s with every slider maxed \\
-Both caps & hands 1.27\,m off at 232\,rad/s at a $-3.0$ hang \\
-Slider rate limit & hands 58\,cm off and 223\,rad/s when every slider jumps at once \\
+Primary step (step 5) & hands slide off the bar when the target is out of reach \\
+Elbow lock at 1.30 & elbows go past straight and end up bent backwards \\
+Torso error cap & with a large error the waist folds over to its limit \\
+Speed cap & joints spin very fast when the hang is far past reach \\
+Slider rate limit & a slider jump throws the hands off the bar for a moment \\
 \bottomrule
 \end{tabular}
-\caption{Each piece taken out, measured.}
+\caption{What each piece fixes.}
 \label{tab:pieces}
 \end{table}
 
-\begin{figure}[htbp]
-\centering
-\begin{minipage}[t]{0.32\linewidth}\centering
-\includegraphics[width=\linewidth]{before_no_damping.png}\\
-\small (a) No damping: shoulder pitch velocity chatters $\pm0.6$\,rad/s every tick.
-\end{minipage}\hfill
-\begin{minipage}[t]{0.32\linewidth}\centering
-\includegraphics[width=\linewidth]{before_no_caps.png}\\
-\small (b) No caps, $-3.0$: joints up to about 150\,rad/s, never recovers.
-\end{minipage}\hfill
-\begin{minipage}[t]{0.32\linewidth}\centering
-\includegraphics[width=\linewidth]{before_no_elbow_lock.png}\\
-\small (c) No lock or bend goal: elbows snap to 2.09 and stay bent backwards.
-\end{minipage}
-\caption{RViz runs with one piece taken out, commanding the pelvis below
-straight arm reach.}
-\label{fig:ablation}
-\end{figure}
-
 \paragraph{Tuning.} We started from the class values ($\lambda = 20$ from
 the homework solutions, $\gamma_t = 0.05$ and $\lambda_s = 5$ from Set 7)
-and swept the rest. $e_{\max}$ was swept with every slider at its extreme;
-$v_{\max}$ and $\gamma_t$ against the normal muscleup:
-
-\begin{table}[htbp]
-\centering\small
-\begin{minipage}[t]{0.31\linewidth}\centering
-\begin{tabular}{@{}lc@{}}
-\toprule
-$e_{\max}$ & Reversals \\
-\midrule
-0.05 & 19 \\
-\textbf{0.10} & 17 \\
-0.15 & 2924 \\
-0.20 & 1963 \\
-\bottomrule
-\end{tabular}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.36\linewidth}\centering
-\begin{tabular}{@{}lcc@{}}
-\toprule
-$v_{\max}$ & Torso error & Peak \\
-\midrule
-1.0 & 208\,mm & 1.03 \\
-1.5 & 48\,mm & 1.54 \\
-2.0 & 17.4\,mm & 2.02 \\
-\textbf{2.5} & 17.4\,mm & 2.30 \\
-\bottomrule
-\end{tabular}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.28\linewidth}\centering
-\begin{tabular}{@{}lc@{}}
-\toprule
-$\gamma_t$ & Torso lag \\
-\midrule
-\textbf{0.05} & 17\,mm \\
-0.1 & 42\,mm \\
-0.2 & 95\,mm \\
-\bottomrule
-\end{tabular}
-\end{minipage}
-\caption{Left: 0.10 is the largest error cap that doesn't oscillate (the
-normal torso error is 17.4\,mm at every value). Middle: 2.5 is just above
-the normal peak of 2.30\,rad/s, so the speed cap never acts normally.
-Right: more damping would also bound the speeds, but it slows every
-motion, so we kept 0.05 and added the caps, which only act out of reach.}
-\label{tab:tuning}
-\end{table}
-
-The slider ranges come from the same sweeps: each end is either where
-chatter starts or the grip becomes impossible (offset $\pm0.40$, spacing
-0.25 and 0.85, amplitude 0.40), or set well past reach to show that the size
-of the impossible request doesn't matter.
+and found the rest by guess and check: change a value, run it in RViz with
+the sliders at their extremes, and watch. A larger error cap $e_{\max}$
+made the torso oscillate at the edge of reach, so we took the largest value
+that stayed calm, 0.10. $v_{\max}$ we set just above the fastest joint speed in
+the normal muscleup (the elbow), so
+the speed cap never acts normally; lower values visibly slowed the press.
+Raising $\gamma_t$ also calmed the out of reach cases, but made the torso
+lag in every motion, so we kept 0.05 and added the caps, which only act out
+of reach. $\gamma_p$ is small because $J_{\text{grip}}$ never loses rank.
+The slider ranges were picked the same way: each end is well past reach,
+to show that the size of the impossible request doesn't matter, while the
+hands can still both reach the bar.
 
 \paragraph{What we don't model.} Forces and torques (whether the G1's
 shoulders could actually lift it), dynamics and swinging, collisions with
@@ -608,7 +488,7 @@ $dt$ & 0.01\,s & tick & $v_{\max}$ & 2.5 & speed cap \\
 $\lambda$ & 20 & task gain & $K$ & 3, 1, 0.1 & shoulder roll, yaw, elbow \\
 $\lambda_s$ & 5 & joint goal gain & elbow lock & 1.30\,rad & elbow upper limit \\
 $\gamma_p$ & 0.02 & primary damping & tuck & 0.20\,rad & shoulder roll goal \\
-$\gamma_t$ & 0.05 & task $t$ damping & grip width & 0.22\,m & half the hand spacing \\
+$\gamma_t$ & 0.05 & task $t$ damping & grip & $\pm$0.22\,m & hands along the bar \\
 $e_{\max}$ & 0.10 & torso error cap & slider rate & 0.3\,m/s & slider speed limit \\
 \bottomrule
 \end{tabular}

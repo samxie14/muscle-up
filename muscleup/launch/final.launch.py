@@ -23,7 +23,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 # slider start values passed as strings, '' (not given) is the case default
-OPTIONS = ('bottom', 'top', 'offset', 'spacing', 'sideways')
+OPTIONS = ('bottom', 'top', 'offset', 'sideways')
 
 #
 # Generate the Launch Description

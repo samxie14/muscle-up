@@ -1,13 +1,13 @@
 """
     runs one of two demo cases from scenarios.py live in rviz, at
     100 hz: muscleup (default), typewriter.  Slider window opens for
-    each: muscleup (bottom and top heights, bar offset, hand spacing)
+    each: muscleup (bottom and top heights, bar offset)
     and typewriter (side to side amplitude)
 
     world frame: x forward (way robot faces), y to robot's left (along bar), z up
 
     Node:       /trajectory
-    Parameters:  case, bottom top offset spacing (muscleup), sideways (typewriter)
+    Parameters:  case, bottom top offset (muscleup), sideways (typewriter)
     Publish:    /joint_states                   sensor_msgs/JointState
                 /pose                           geometry_msgs/PoseStamped
                 /twist                          geometry_msgs/TwistStamped
@@ -35,7 +35,7 @@ from muscleup.ik import G1
 from muscleup.scenarios import make
 
 # slider start values a case can take
-OPTIONS = ("bottom", "top", "offset", "spacing", "sideways")
+OPTIONS = ("bottom", "top", "offset", "sideways")
 
 # slider rate limit, every slider, m/s
 RATE = 0.3

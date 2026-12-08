@@ -5,8 +5,7 @@
         x y z     pelvis position from bar (midpoint of bars), m
         pitch     pelvis lean about world y, rad, + leans forward
         sl sr     left right shoulder roll goal, outward +
-        ly lz     left grip offset, out along the bar and up, m
-        ry rz     right grip offset, out along the bar and up, m
+        lz rz     left right grip offset up, m
 
     each field is cubic spline through its waypoints
 """
@@ -17,7 +16,7 @@ from utils.TransformHelpers import *
 from utils.TrajectoryUtils import spline
 from muscleup.robot import *
 
-FIELDS = ('x', 'y', 'z', "pitch", "sl", "sr", "ly", "lz", "ry", "rz")
+FIELDS = ('x', 'y', 'z', "pitch", "sl", "sr", "lz", "rz")
 
 # body waypoints, center of mass kept under or over bar
 HANG = dict(x=-0.03, y=0.0, z=-0.73, pitch=0.00)
@@ -26,7 +25,7 @@ DIP = dict(x=-0.10, y=0.0, z=-0.15, pitch=0.00)
 SUPPORT = dict(x=-0.09, y=0.0, z=0.12, pitch=0.30)
 
 # both grips on one bar, elbows tucked
-EVEN = dict(sl=TUCK, sr=TUCK, ly=0.0, lz=0.0, ry=0.0, rz=0.0)
+EVEN = dict(sl=TUCK, sr=TUCK, lz=0.0, rz=0.0)
 
 class Scenario():
     def __init__(self, name, waypoints, about, notes=()):
@@ -48,7 +47,6 @@ class Scenario():
         self.bottom_waypoints = []
         self.top_waypoints = []
         self.dzdot = 0.0                       # bar offset rate
-        self.wdot = 0.0                        # hand spacing rate
         self.ydot = 0.0                        # side to side amplitude rate
         self.yunit = np.zeros(len(waypoints))  # pelvis y per unit amplitude, per waypoint
         self.sliders = []                      # (key, label, lo, hi, start) for window
@@ -65,12 +63,6 @@ class Scenario():
         self.P[:, FIELDS.index("rz")] = dz/2
         self.dzdot = dzdot
 
-    def spacing(self, w, wdot=0.0):
-        # hand spacing, each hand w/2 from center along bar
-        self.P[:, FIELDS.index("ly")] = w/2 - WIDTH
-        self.P[:, FIELDS.index("ry")] = w/2 - WIDTH
-        self.wdot = wdot
-
     def shift(self, a, adot=0.0):
         # side to side amplitude, pelvis y = a * pattern (world y, + toward robot's left)
         self.P[:, FIELDS.index('y')] = a * self.yunit
@@ -82,8 +74,6 @@ class Scenario():
             self.heights(values["bottom"], values["top"])
         if "offset" in values:
             self.offset(values["offset"], rates["offset"])
-        if "spacing" in values:
-            self.spacing(values["spacing"], rates["spacing"])
         if "sideways" in values:
             self.shift(values["sideways"], rates["sideways"])
 
@@ -108,10 +98,10 @@ class Scenario():
         (s, sdot) = self.curve(t, self.P)
         (f, fd) = (dict(zip(FIELDS, s)), dict(zip(FIELDS, sdot)))
         u = self.curve(t, self.yunit[:, None])[0][0] if self.ydot else 0.0
-        hand = {"left":  PBAR + pxyz(0,  WIDTH + f["ly"], f["lz"]),
-                "right": PBAR + pxyz(0, -WIDTH - f["ry"], f["rz"])}
-        vhand = {"left":  vxyz(0,  fd["ly"] + self.wdot/2, fd["lz"] - self.dzdot/2),
-                 "right": vxyz(0, -fd["ry"] - self.wdot/2, fd["rz"] + self.dzdot/2)}
+        hand = {"left":  PBAR + pxyz(0,  WIDTH, f["lz"]),
+                "right": PBAR + pxyz(0, -WIDTH, f["rz"])}
+        vhand = {"left":  vxyz(0, 0, fd["lz"] - self.dzdot/2),
+                 "right": vxyz(0, 0, fd["rz"] + self.dzdot/2)}
         return {"pd":    PBAR + pxyz(f['x'], f['y'], f['z']),
                 "vd":    vxyz(fd['x'], fd['y'] + self.ydot * u, fd['z']),
                 "Rd":    Roty(f["pitch"]),
@@ -139,14 +129,9 @@ TOP = 0.19
 # bar offset slider range
 OFFSET_MAX = 0.40
 
-# hand spacing slider range, total grip width
-SPACING_MIN = 0.25
-SPACING_MAX = 0.85
-
-def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, spacing=2*WIDTH):
+def muscleup(bottom=BOTTOM, top=TOP, offset=0.0):
     """muscle-up, bottom and top set hang and support heights, offset
-       raises the right bar offset/2 and lowers the left bar offset/2,
-       spacing is the distance between the hands along the bar"""
+       raises the right bar offset/2 and lowers the left bar offset/2"""
     sc = Scenario("muscleup", [
         (0.0, HANG), (1.5, HANG),                 # hold bottom
         (3.5, PULL), (5.0, DIP),                  # pull, transition
@@ -159,13 +144,10 @@ def muscleup(bottom=BOTTOM, top=TOP, offset=0.0, spacing=2*WIDTH):
     sc.top_waypoints = [4, 5]            # support waypoints
     sc.heights(bottom, top)
     sc.offset(offset)
-    sc.spacing(spacing)
     sc.sliders = [("bottom",  "bottom (hang) pelvis z, m",      -1.20,       -0.50,       bottom),
                   ("top",     "top (support) pelvis z, m",      -0.05,        0.60,       top),
-                  ("offset",  "bar offset, m (+ right higher)", -OFFSET_MAX,  OFFSET_MAX, offset),
-                  ("spacing", "hand spacing on bar, m",         SPACING_MIN, SPACING_MAX, spacing)]
-    sc.about += (f"  Bottom z={bottom:+.2f}, top z={top:+.2f}, bar offset {offset:+.2f}, "
-                 f"hand spacing {spacing:.2f}.")
+                  ("offset",  "bar offset, m (+ right higher)", -OFFSET_MAX,  OFFSET_MAX, offset)]
+    sc.about += f"  Bottom z={bottom:+.2f}, top z={top:+.2f}, bar offset {offset:+.2f}."
     return sc
 
 ####   typewriter   ####
