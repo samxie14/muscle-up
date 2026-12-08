@@ -333,6 +333,13 @@ the URDF allows 2.09 = bent backwards), the torso error cap, the speed cap,
 and the slider rate limit. We added each one because something broke
 without it.
 
+**If they ask "why a damped inverse at all?":** our motion *lives* at the
+singularity (straight-arm hang and support by design, and the sliders go
+past them). A pseudo-inverse's gain 1/σ blows up exactly there; the damped
+gain σ/(σ² + γ²) is at most 1/(2γ) and goes to 0 in a direction that can't
+be reached, so the solver gives up smoothly instead of exploding. Cost: a
+little tracking error, which we put on the torso (study guide §9.1).
+
 ### Q10. How did you tune the parameters?
 
 **Start from the class values, then guess and check in RViz.** Change a
@@ -370,6 +377,20 @@ pelvis as 6 unknowns, the 5-row grip with free roll, nesting the
 primary/secondary formula twice, joint limits as primary rows, the elbow
 lock, the two caps, the sliders with their rate limit and feedforward
 (§21, `REFERENCE_CHECK.md`).
+
+### Q13. Is there anything it can't handle?
+
+**Within what the sliders can ask for, no: every slider range keeps both
+grips reachable, so the grip (the primary) can always be met and the torso
+is the only thing that gives way.** The one thing this structure can't
+handle is a grip target the arms can't reach at all, for example two bars
+farther apart than the arms can span. Then the primary itself is
+impossible and nothing below it can absorb the error, so the hands would
+come off the bar. We chose the slider ranges so that can't happen.
+Outside the IK, be upfront about what isn't modeled: forces and torques
+(could the G1's shoulders actually lift it?), dynamics and swinging,
+collisions with the bar, and finger contact. Also, the startup guess picks
+which solution branch it uses (which way the elbows and palms face) (§17).
 
 ---
 
