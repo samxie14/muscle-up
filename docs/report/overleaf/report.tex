@@ -146,10 +146,11 @@ $a \times \hat y$ has length $\sin\theta$ and points along the axis that
 rotates $a$ onto $\hat y$, the same form as $e_R$ (current $\times$
 desired). Its $y$ component is always 0. $P$ keeps the $x$ and $z$ rows of
 both the error and the angular part of $J_h$. Dropping the $\omega_y$ row
-puts rotation about the bar in the null space, so we never script the roll.
-It comes out of the torso swinging the forearm over the bar, the joint goal
-and the wrist limits. The fingers stay wrapped at any roll, because the grip
-point is on the bar's axis and the only free rotation is about that axis.
+means the grip doesn't care how far the hand has rolled around the bar. We
+don't give the roll a target; the solver picks it, with the wrist goals
+pulling on it and the wrist roll limits stopping it. The fingers never need
+to move, because rolling around the bar's center line doesn't move the bar
+relative to the hand.
 
 \paragraph{Torso, waist and structure.} The torso error is
 $[e_p(p_d, p_o);\ e_R(R_d, R_o)]$ and its Jacobian is just $[I_6\ 0]$,
@@ -241,7 +242,11 @@ found in RViz, and the far ends are well past reach.}
 
 \paragraph{Forward kinematics and Jacobians.} Each hand gets one chain from
 the pelvis (frame $o$) through the waist (3) and arm (7) to the palm, using
-our HW5 \texttt{KinematicChain}. The two chains share the waist. For the
+our HW5 \texttt{KinematicChain}. The two chains share the waist. We
+compute the arms separately: each tick we run FK and the Jacobian on the
+left chain with its 10 joint angles and on the right chain with its 10, and
+only then place both into one $23$-column matrix
+(Equation~\ref{eq:jhand}), so the IK solves both arms together. For the
 left hand ($l$), it returns $\fr{o}p_{l-o}$, $\fr{o}R_l$ and the $3\times10$
 Jacobians $\fr{o}\bar J^v_{l-o}$, $\fr{o}\bar J^\omega_l$, with columns
 $n_i \times (p_{\text{tip}} - p_i)$ and $n_i$ for revolute joint $i$. The
@@ -355,7 +360,7 @@ picks the solution branch (which way elbows and palms face).
 \begin{enumerate}\setlength{\itemsep}{0pt}
 \item \textbf{Floating base}, solved together with the arms.
 \item \textbf{Grip with free roll}: the wrists turn over the bar with no
-  scripted roll, and the fixed fingers stay wrapped.
+  target for the roll, and the fixed fingers stay wrapped.
 \item \textbf{Straight arm singularity} (hang too low, support too high):
   hands stay on, torso stops at the edge of reach, no chatter, and full
   recovery (Section~\ref{sec:analysis}).
