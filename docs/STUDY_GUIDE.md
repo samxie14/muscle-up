@@ -31,6 +31,21 @@ marked throughout.
    equation that is written out next to the number, e.g.
    `λ · e_max = 20 × 0.10 = 2 m/s`.
 
+> [!IMPORTANT]
+> **✏️ Whiteboard derivations are in boxes like this one.** Every
+> calculation in this guide (D1 to D25) is derived step by step in a box
+> where it's used. Each box starts with the **Result** to write first; the
+> lines below it are the steps, and the note on the right of a line gives
+> the fact that justifies it. All 25 are collected, in the same words, in
+> [`DERIVATIONS.md`](DERIVATIONS.md). Where the text says *(hand calc)* or
+> "✏️ Dn", the box has the full working.
+>
+> Under the Result, each box says **who studies it** (🟦 Karen: parts
+> (a)–(b); 🟧 Sam: parts (c)–(d); ⬜ Both: Other), its **Class source**
+> (lecture-note section plus the HW / Set 7 / quiz problem it follows; KC,
+> MKC, IK, GI, Traj = the notes in `archive/refs/`), and **Ours** for any
+> step that isn't from class.
+
 Everything else is described in words: **what you see** in RViz or in the
 `ros2 bag` plots in `docs/images/` (the same way the homeworks were
 checked). The tuning was guess and check in RViz (§15.1). If asked for a
@@ -39,10 +54,13 @@ convincing than a number anyway.
 
 **Contents**
 
+* ✏️ [**All derivations (D1–D25), for the whiteboard**](DERIVATIONS.md)
+
 * [Part (a): DOFs, tasks, and Jacobians (size and structure)](#part-a-dofs-tasks-and-jacobians-size-and-structure)
   * Key questions: [Q1](#q1-which-dofs-and-how-many), [Q2](#q2-which-tasks-and-how-many), [Q3](#q3-jacobians-size-and-structure)
   * [1. Frames and directions](#1-frames-and-directions)
   * [2. Degrees of freedom](#2-degrees-of-freedom)
+    * [2.4 Every DOF, joint by joint](#24-every-dof-joint-by-joint-to-enumerate-on-the-board)
   * [3. Tasks and the reference velocity](#3-tasks-and-the-reference-velocity)
   * [4. The grip: 5 constraints per hand](#4-the-grip-5-constraints-per-hand)
   * In the code: §27.1 (the 23 columns), §27.2 (hand placement on the bar), §27.6 (grip error)
@@ -107,6 +125,8 @@ The pelvis has to be in: the hands are what's fixed, so the body only moves
 because the pelvis moves. We integrate its pose ourselves and broadcast
 `world → pelvis` (§2).
 
+✏️ **Board:** D1 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)). To name every joint: [§2.4](#24-every-dof-joint-by-joint-to-enumerate-on-the-board).
+
 ### Q2. Which tasks, and how many?
 
 **Three tasks, 19 rows, plus a joint goal in the 4 directions left over.**
@@ -122,6 +142,8 @@ because the pelvis moves. We integrate its pose ourselves and broadcast
 The 4 left over are 2 per arm: the elbow swivel (the 7th DOF) and the roll
 about the bar. Roll is left free on purpose: the wrists have to turn over
 the bar in the transition (§4).
+
+✏️ **Board:** D1, D4 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
 
 ### Q3. Jacobians: size and structure?
 
@@ -145,6 +167,8 @@ a straight arm only loses the "outward" direction, and the pelvis columns
 supply it (translation moves both hands the same way, rotation moves them
 differently). The straight-arm singularity lives in `J_t`, where the torso
 rows also pin the pelvis (§6, §14).
+
+✏️ **Board:** D1, D6, D7, D8, D9 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
 
 ---
 
@@ -210,6 +234,32 @@ The 2 spare DOFs per arm: the **elbow swivel** (elbow circling the
 shoulder–wrist line, the "7th DOF") and **roll about the bar**. The joint
 goal (§9) picks them.
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D1: Counting DOFs, rows and matrix sizes** · [in DERIVATIONS.md](DERIVATIONS.md#d1-counting-dofs-rows-and-matrix-sizes)
+>
+> **Result:** 35 DOFs on the robot, N = 23 in the IK, 19 task rows, 4 spare (2 per arm).
+>
+> **Study:** 🟦 **Karen**, part (a): DOFs, tasks, Jacobian sizes
+>
+> **Class source:** Quiz 1 P1–P2 and Practice Quiz 1 P1 (counting DOFs; a free 3D body has m = 6); GI §1 (M × N Jacobian, rank r) and GI §3 (spare dimensions when r < N, used for a secondary task).
+>
+> **Ours:** the G1 count itself.
+>
+> ```
+> robot:    6 pelvis (v, ω) + 12 legs + 3 waist + 7 + 7 arms = 6 + 29 = 35     (+14 fingers, fixed)
+> IK:       legs are in no task → zero columns → dropped
+>           N = 6 + 3 + 7 + 7 = 23
+> rows:     grip   2 hands × (3 position + 2 orientation) = 10
+>           torso  3 position + 3 orientation             =  6
+>           waist  3                                       =  3
+>           task t = 10 + 6 + 3                            = 19
+> spare:    23 − 19 = 4  →  2 per arm (elbow swivel, roll about the bar)
+>           per arm: 7 joints − 5 grip rows = 2
+> sizes:    J_hand 6×23    J_grip = J_p 10×23    J_t 19×23    J_torso = [I₆ 0] 6×23
+>           J† = Jᵀ (J Jᵀ + γ²I)⁻¹  →  (23×19)(19×19) = 23×19
+>           I − J_t† J_t  is 23×23, trace ≈ N − rank = 23 − 19 = 4
+> ```
+
 ### 2.3 Which DOFs actually matter ("that's a lot to solve for")
 
 * **Legs: not needed.** No hip or knee moves a hand or the pelvis frame,
@@ -224,6 +274,87 @@ goal (§9) picks them.
   straight. The rows are below the grip, so the waist still bends a little
   when the grip needs it (you can see it bend slightly with uneven bars).
 * **Arms: needed.** 7 joints for 5 grip constraints: 2 spare per arm.
+
+### 2.4 Every DOF, joint by joint (to enumerate on the board)
+
+🟦 **Karen**, part (a). Every number below is read from `urdf/g1_29dof_hands.urdf` and `robot.py`.
+
+**Frame and words.** Zero pose (every joint at 0), pelvis frame: **x forward, y to the robot's left, z up**. Positions are in metres from the pelvis origin. **Pitch** = about y (swing forward/back), **roll** = about x (tip sideways), **yaw** = about z (twist about the vertical). Positive = right-hand rule about the axis. Right side = left side with y → −y. At zero the arms hang with the **elbow bent 90°, forearm pointing straight forward**.
+
+**Board pattern: 35 = 6 + 12 + 3 + 7 + 7** (walk outward from the pelvis):
+
+```
+pelvis   6   floating body: 3 translations (v) + 3 rotations (ω)      (Quiz 1: free 3D body, m = 6)
+leg  ×2  6   hip 3 (pitch, roll, yaw)  ·  knee 1 (pitch)  ·  ankle 2 (pitch, roll)
+waist    3   yaw, roll, pitch, stacked just above the pelvis
+arm  ×2  7   shoulder 3 (pitch, roll, yaw)  ·  elbow 1 (pitch)  ·  wrist 3 (roll, pitch, yaw)
+-------------------------------------------------------------------------------------
+         6 + 2·6 + 3 + 2·7 = 35 DOFs     29 URDF joints + 6 pelvis
+fingers  14  7 per hand (thumb 3, index 2, middle 2): real joints, but fixed at grip angles
+IK       N = 6 pelvis + 3 waist + 7 + 7 arms = 23   (legs: no task sees them → dropped)
+```
+
+**Indices.** `J` = index in the published 29-joint `q_c` (`JOINTS` = left leg, right leg, waist, left arm, right arm). `col` = column in the IK unknowns `q̇_c = [v, ω, waist, left arm, right arm]` (`U[name]`). The 35-long `qdot` that `step()` returns is `[v, ω, 29 joints]`, so a joint's place there is 6 + J.
+
+**Pelvis (floating base): 6 DOFs, IK columns 0–5.** Not URDF joints: the URDF's root link is `pelvis`. We integrate `p_c`, `R_c` ourselves (D18) and broadcast them as the `world → pelvis` transform.
+
+| col | DOF | what it moves | set by |
+|---|---|---|---|
+| 0 | v_x | whole body forward/back | torso rows, `J_torso = [I₆ 0]` (D8) |
+| 1 | v_y | sideways along the bar | torso rows |
+| 2 | v_z | up/down: the pull and the press | torso rows, z spline (D20) |
+| 3 | ω_x | roll: tip sideways | torso rows |
+| 4 | ω_y | pitch: lean back/forward | torso rows, pitch spline (D20) |
+| 5 | ω_z | yaw: turn about the vertical | torso rows |
+
+**Legs: 12 joints, J 0–11. Not in the IK; published at 0 (hanging straight).**
+
+| J (L/R) | joint (`left_`/`right_` +) | where, left (x, y, z) | axis | limits (rad) | show it by |
+|---|---|---|---|---|---|
+| 0 / 6 | `hip_pitch_joint` | hip, (0, 0.064, −0.10) | y | −2.53 … 2.88 | swing the leg forward/back |
+| 1 / 7 | `hip_roll_joint` | hip, (0, 0.116, −0.13) | x (tilted 10°) | L −0.52 … 2.97, R −2.97 … 0.52 | swing the leg out sideways |
+| 2 / 8 | `hip_yaw_joint` | top of thigh, (0.05, 0.116, −0.25) | z (tilted 10°) | −2.76 … 2.76 | twist the leg, toes in/out |
+| 3 / 9 | `knee_joint` | knee, (0, 0.119, −0.44) | y | −0.09 … 2.88 | bend the knee |
+| 4 / 10 | `ankle_pitch_joint` | ankle, (0, 0.119, −0.74) | y | −0.87 … 0.52 | toes up/down |
+| 5 / 11 | `ankle_roll_joint` | ankle, (0, 0.119, −0.76) | x | −0.26 … 0.26 | tilt the sole in/out |
+
+**Waist: 3 joints, J 12–14, IK columns 6–8.** Held straight by the 3 waist task rows (goal 0, K = 1).
+
+| J | col | joint | where (x, y, z) | axis | limits (rad) | show it by |
+|---|---|---|---|---|---|---|
+| 12 | 6 | `waist_yaw_joint` | pelvis origin, (0, 0, 0) | z | −2.62 … 2.62 | twist the torso |
+| 13 | 7 | `waist_roll_joint` | (0, 0, 0.035) | x | −0.52 … 0.52 | lean sideways |
+| 14 | 8 | `waist_pitch_joint` | (0, 0, 0.054), into `torso_link` | y | −0.52 … 0.52 | bend forward/back |
+
+**Arms: 7 joints each. Left J 15–21 / columns 9–15; right J 22–28 / columns 16–22.** Goal and K are the joint goal (D14); limits are `robot.py`'s (right mirrors roll).
+
+| J (L/R) | col (L/R) | joint (`left_`/`right_` +) | where, left (x, y, z) | axis | limits (rad) | goal, K | show it by / role |
+|---|---|---|---|---|---|---|---|
+| 15 / 22 | 9 / 16 | `shoulder_pitch_joint` | shoulder, (0, 0.100, 0.29) | y (tilted 16°) | −3.09 … 2.67 | none, K = 0 | swing the arm forward and up overhead. **Drives the pull and press**; left to the tasks |
+| 16 / 23 | 10 / 17 | `shoulder_roll_joint` | (0, 0.141, 0.29) | x | L −1.59 … 2.25, R −2.25 … 1.59 | ±0.20 (tuck), K = 3 | lift the arm out sideways; goal keeps the elbows tucked |
+| 17 / 24 | 11 / 18 | `shoulder_yaw_joint` | upper arm, (0, 0.147, 0.19) | z (along the upper arm) | −2.62 … 2.62 | 0, K = 1 | twist the upper arm about its length: mostly the elbow swivel |
+| 18 / 25 | 12 / 19 | `elbow_joint` | elbow, (0.016, 0.147, 0.10) | y | −1.05 … **1.30** (URDF 2.09; locked, D16) | 0 (bent 90°), K = 0.1 | bend/straighten; 0 = bent 90°, ≈ 1.45 = straight |
+| 19 / 26 | 13 / 20 | `wrist_roll_joint` | forearm, (0.12, 0.149, 0.095) | x (along the forearm) | −1.97 … 1.97 | L +1.2, R −1.2, K = 1 | twist the forearm (turn the palm over) |
+| 20 / 27 | 14 / 21 | `wrist_pitch_joint` | wrist, (0.15, 0.149, 0.095) | y | −1.61 … 1.61 | −0.45, K = 1 | flex the hand up/down |
+| 21 / 28 | 15 / 22 | `wrist_yaw_joint` | wrist, (0.20, 0.149, 0.095) | z | −1.61 … 1.61 | 0, K = 1 | wave the hand side to side |
+
+The chain ends at `left_hand_palm_link`, at (0.24, 0.152, 0.095) through the fixed `left_hand_palm_joint`. The grip point is the palm plus `GRIP` (D5, D7). Each hand's chain is pelvis → waist (3) → arm (7) → palm = **10 joints**, which is why `J_hand` has 6 + 10 nonzero columns (D8).
+
+**Fingers: 14 joints, 7 per hand. Fixed, not solved.** Published at the angles in `FINGERS` (wrapped around the bar). Right = left with the sign flipped.
+
+| joint (`left_hand_`/`right_hand_` +) | where, left | axis | left angle (rad) |
+|---|---|---|---|
+| `thumb_0_joint` | thumb base, (0.27, 0.152, 0.095) | y | 0.0 |
+| `thumb_1_joint` | thumb middle | z | 0.444 |
+| `thumb_2_joint` | thumb tip | z | 0.852 |
+| `index_0_joint` | index knuckle, (0.32, 0.153, 0.124) | z | −1.260 |
+| `index_1_joint` | index tip joint | z | −0.893 |
+| `middle_0_joint` | middle knuckle, (0.32, 0.153, 0.067) | z | −1.260 |
+| `middle_1_joint` | middle tip joint | z | −0.893 |
+
+**To show them live:** load the URDF with `robot_state_publisher` and open RViz with the joint-slider GUI (`joint_state_publisher_gui`), as in the homework setup. You get one slider per URDF joint: 29 + 14 fingers = **43 sliders**. The pelvis has none: it isn't a joint, which is exactly why it's 6 extra unknowns in our IK.
+
+Also in [DERIVATIONS.md](DERIVATIONS.md#g1-joint-map-every-dof).
 
 ---
 
@@ -257,6 +388,37 @@ J_t = [J_p; J_torso; J_waist]      ẋ_rt = [ẋ_rp; ẋ_r,torso; ẋ_r,waist]
   sin angle) that turns R onto R_d.
 * The grip's orientation error is `PERP @ (a × ŷ)` (§4).
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D3: The rotation error eR** · [in DERIVATIONS.md](DERIVATIONS.md#d3-the-rotation-error-er)
+>
+> **Result:** `eR(R_d, R) = ½ Σᵢ R[:,i] × R_d[:,i] = n̂ sin θ`, the axis n̂ times the sine of the angle θ that turns R onto R_d; ≈ θ n̂ when small.
+>
+> **Study:** 🟦 **Karen**, part (a): DOFs, tasks, Jacobian sizes
+>
+> **Class source:** IK §7 (Orientation Error, steps (a)–(e), reproduced below) and IK §4 (task table: `e_R = ½(x̂_c × x̂_d + ŷ_c × ŷ_d + ẑ_c × ẑ_d)`); HW6 P3/P4 (`wr = wd + lam*eRlast`).
+>
+> **Ours:** the small-angle check at the bottom (a shortcut, not the class proof).
+>
+> ```
+> IK §7:  e_R(R_A, R_B) = ½ (x̂_B × x̂_A + ŷ_B × ŷ_A + ẑ_B × ẑ_A)       A = R_d (desired), B = R (current)
+> (a) relative rotation:   ΔR = R_Bᵀ R_A,     ΔR_ij = (column i of R_B) · (column j of R_A)
+> (b) axis/angle:          θ = acos((ΔR11 + ΔR22 + ΔR33 − 1)/2)
+>                          n̂ = 1/(2 sin θ) · (ΔR32 − ΔR23,  ΔR13 − ΔR31,  ΔR21 − ΔR12)
+> (c) error, in B:         ᴮe = n̂ sin θ = ½ (ΔR32 − ΔR23, ΔR13 − ΔR31, ΔR21 − ΔR12)
+>                          ΔR32 − ΔR23 = ẑ_B·ŷ_A − ŷ_B·ẑ_A    (and so on)
+> (d) to the world:        e = R_B ᴮe = ½ [ x̂_B(ẑ_B·ŷ_A − ŷ_B·ẑ_A) + ŷ_B(x̂_B·ẑ_A − ẑ_B·x̂_A)
+>                                          + ẑ_B(ŷ_B·x̂_A − x̂_B·ŷ_A) ]
+> (e) group the x̂_A terms:  ẑ_B(ŷ_B·x̂_A) − ŷ_B(ẑ_B·x̂_A) = (ŷ_B × ẑ_B) × x̂_A     ((c × b) × a = b(c·a) − c(b·a))
+>                                                      = x̂_B × x̂_A           (ŷ × ẑ = x̂)
+>     same for ŷ_A, ẑ_A  ⇒   e = ½ (x̂_B × x̂_A + ŷ_B × ŷ_A + ẑ_B × ẑ_A) = n̂ sin θ   ✓
+> sin θ (not θ): shortest way round, continuous through 180°
+>
+> quick small-angle check (ours):  rᵢ = column i of R,   R_d = R turned by a small θ
+>     r_dᵢ ≈ rᵢ + θ × rᵢ
+>     rᵢ × r_dᵢ = rᵢ × (θ × rᵢ) = θ(rᵢ·rᵢ) − rᵢ(rᵢ·θ) = θ − rᵢ(rᵢ·θ)      (a × (b × c) = b(a·c) − c(a·b))
+>     Σᵢ = 3θ − θ = 2θ        (Σ rᵢrᵢᵀ = I)        ⇒   ½ Σᵢ = θ   ✓
+> ```
+
 **Why the torso Jacobian is just `[I₆ 0]`:** the pelvis's own velocity *is*
 the first 6 entries of `q̇_c`.
 
@@ -265,6 +427,29 @@ sliders' rates, §19.5). `λe` corrects drift. If the rows are met,
 `ė = ẋ_d − J q̇ = −λe`, so `e(t) = e(0) exp(−λt)`. With **λ = 20 /s**
 (as in the hw5/hw6 solutions; IK §3.2 suggests 0.1/dt = 10) the time
 constant is 50 ms.
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D2: Reference velocity: why the error decays, tau = 50 ms** · [in DERIVATIONS.md](DERIVATIONS.md#d2-reference-velocity-why-the-error-decays-tau--50-ms)
+>
+> **Result:** `ẋ_r = ẋ_d + λe` gives `e(t) = e(0) e^(−λt)`, τ = 1/λ = 50 ms; per tick the error shrinks by `(1 − λdt)` = 20 %, so `λ < 1/dt = 100`.
+>
+> **Study:** 🟦 **Karen**, part (a): DOFs, tasks, Jacobian sizes
+>
+> **Class source:** IK §3.2 (`ẋ_r(t_k) = ẋ_d(t_k) + λ e(t_(k−1))`, time constant T = 1/λ), IK §5 (the loop, steps 1–8); HW5 P3 (λ = 20, "10–100 range"); HW6 P3/P4 solutions (`vr = vd + lam*eplast`); Quiz 2 P5.
+>
+> **Ours:** only the per-tick `(1 − λdt)` bound, one line on top of IK §3.2.
+>
+> ```
+> task:         J q̇ = ẋ_r = ẋ_d + λ e,      e = x_d − x
+> rows met:     ẋ = J q̇ = ẋ_d + λ e
+> error rate:   ė = ẋ_d − ẋ = ẋ_d − (ẋ_d + λe) = −λ e
+> solve:        e(t) = e(0) e^(−λt)
+> τ = 1/λ = 1/20 = 0.05 s = 50 ms
+>
+> per tick (dt = 0.01 s):   e_(k+1) = e_k − dt·λ e_k = (1 − λ dt) e_k = (1 − 0.2) e_k
+>                           → 20 % of the error removed per tick
+> no overshoot:             1 − λ dt > 0  ⇒  λ < 1/dt = 100
+> ```
 
 **The stored error.** `step()` integrates, then calls `fkin()` (forward
 kinematics at the new `q_c`) and `error(target)`, storing
@@ -308,6 +493,30 @@ egrip = [np.concatenate((ep(tg["hand"][s], p), PERP @ cross(R @ GRIPAXIS[s], ny(
 * Rotating at ω changes `a` at `ω × a`. Only ω perpendicular to `a ≈ ŷ`
   (ω_x, ω_z) changes it; spinning about ŷ doesn't. That's the roll freedom.
 * `a × ŷ` is perpendicular to ŷ, so its y component is always 0.
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D4: The grip orientation error a x y** · [in DERIVATIONS.md](DERIVATIONS.md#d4-the-grip-orientation-error-a-x-y)
+>
+> **Result:** error `PERP (a × ŷ)` with rows `PERP Jh[3:6]` (ω_x, ω_z); ω_y, roll about the bar, doesn't change it, so it's left free.
+>
+> **Study:** 🟦 **Karen**, part (a): DOFs, tasks, Jacobian sizes
+>
+> **Class source:** built from IK §7 (error = n̂ sin θ, so `|a × ŷ|` = sin of the angle), IK §6 (`Ṙ = [ω]×R`) and IK §4 (a task can be any subset of position/orientation rows).
+>
+> **Ours:** the 5-row grip (drop the row about the bar) is our design, not a class formula.
+>
+> ```
+> a = R · GRIPAXIS   (palm axis, world),   want a = ŷ (along the bar)
+> |a × ŷ| = sin(angle a→ŷ),  direction = axis that turns a onto ŷ       → same form as eR (D3)
+> y part:   (a × ŷ)·ŷ = 0   ⇒ only x, z carry information   ⇒ PERP = [[1,0,0],[0,0,1]]
+>
+> how ω changes it:   ȧ = ω × a,   near the goal a ≈ ŷ
+> d/dt (a × ŷ) = (ω × a) × ŷ ≈ (ω × ŷ) × ŷ
+>              = ŷ (ω·ŷ) − ω (ŷ·ŷ)                  ((a × b) × c = b(a·c) − a(b·c))
+>              = −(ω − ω_y ŷ) = −(ω_x, 0, ω_z)
+> ⇒ ω_y (roll about the bar) doesn't change the error   → drop that row, roll is free
+> ⇒ rows ω_x, ω_z = λ (a × ŷ)_x,z   give   ė = −λ e     (same decay as D2)
+> ```
 
 ### 4.4 What `PERP` does, twice
 
@@ -370,6 +579,8 @@ position `p_i` and axis `n_i`, and returns the palm `(p, R)` in the pelvis
 frame. The world grip point is then `p = p_c + R_c (p_palm + R · GRIP)`,
 where `(p_c, R_c)` is the pelvis pose we integrate ourselves (§5).
 
+✏️ **Board:** D5 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
+
 ### Q5. How do you calculate the Jacobian?
 
 **The chain gives columns `n_i × (p_tip − p_i)` and `n_i`; we make two
@@ -380,6 +591,8 @@ a rotating body moves at `v + ω × r`). (2) The pelvis floats: differentiate
 `−[p − p_c]×` pelvis columns, and rotate the chain columns into world with
 `R_c`. The chain's 10 columns go to the waist and that arm; the other arm's
 are zero (MKC: chains from a common root) (§6).
+
+✏️ **Board:** D6, D7, D8 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
 
 ---
 
@@ -427,6 +640,44 @@ The active joints are numbered 0–9 and checked against
 
 Returns `(p, R, Jv, Jw)`, **in the pelvis frame**, each Jacobian 3×10.
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D5: Forward kinematics and the world grip point** · [in DERIVATIONS.md](DERIVATIONS.md#d5-forward-kinematics-and-the-world-grip-point)
+>
+> **Result:** `T = Π (Tshift · Rot(n, qᵢ))` down the chain; world grip point `p = p_c + R_c (p_palm + R·GRIP)`.
+>
+> **Study:** 🟦 **Karen**, part (b): forward kinematics and Jacobians
+>
+> **Class source:** KC §3.3 (URDF → chain: fixed `<origin>` then `Rot(n, θ)`), KC §4.1 (`T⁰ᵢ = T⁰ᵢ₋₁ · ⁱ⁻¹Tᵢ`, `nᵢ = R⁰ᵢ n_local`); HW5 P6 (fkin in KinematicChain.py: `T @ T_from_Rp(Rotn(nlocal, q), pzero())`); Quiz 1 P5, Practice Quiz 1 P3 (chains by hand); MKC §3 Step 2 (chaining a frame onto another).
+>
+> **Ours:** the GRIP offset values.
+>
+> ```
+> T = I                                   (pelvis frame)
+> each URDF step:   T ← T · Tshift        (fixed <origin xyz rpy>)
+> revolute joint:   T ← T · Rot(n_local, qᵢ)
+>                   record  pᵢ = position of T,   nᵢ = R_T · n_local
+> tip:              (p_palm, R) = T        (pelvis frame)
+> grip offset:      r = R · GRIP           (GRIP = (0.062, ∓0.038, 0) in the palm frame)
+> world:            p = p_c + R_c (p_palm + r),      R_world = R_c R
+> ```
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D6: Jacobian column of a revolute joint** · [in DERIVATIONS.md](DERIVATIONS.md#d6-jacobian-column-of-a-revolute-joint)
+>
+> **Result:** `Jv[:,i] = nᵢ × (p_tip − pᵢ)`, `Jw[:,i] = nᵢ`.
+>
+> **Study:** 🟦 **Karen**, part (b): forward kinematics and Jacobians
+>
+> **Class source:** KC §4.2.2 (rotary joint: `ω_i = ω_(i−1) + n_i θ̇_i`), KC §5 (sum up the chain), KC §6 (the revolute column); HW5 P6 solution (`Jv[:,i] = cross(n[i], ptip − p[i])`); Quiz 2 P2, Practice Quiz 2 P2, HW4 P4 (Jacobian by geometry).
+>
+> ```
+> joint i turns at q̇ᵢ about axis nᵢ through point pᵢ
+> ⇒ everything past it rotates at   ω = nᵢ q̇ᵢ
+> a point at p_tip on that body moves at   ω × (p_tip − pᵢ) = nᵢ × (p_tip − pᵢ) q̇ᵢ
+> ⇒ Jv[:, i] = nᵢ × (p_tip − pᵢ)        Jw[:, i] = nᵢ
+> all joints add:   v = Σ Jv[:,i] q̇ᵢ = Jv q̇,     ω = Jw q̇          (3×10 each)
+> ```
+
 ---
 
 ## 6. The hand Jacobian: grip point and floating base
@@ -439,15 +690,30 @@ world position and a 6×23 world Jacobian.
 **Step 1: palm → grip point.** The bar doesn't pass through the palm
 origin, it passes through `GRIP[s]` (palm frame). In the pelvis frame the
 offset is `r = R · GRIP[s]`. A point fixed in a rotating body moves at
-`v + ω × r`:
+`v + ω × r`, which gives `Jv_grip = Jv − crossmat(r) @ Jw`; `Jw` is
+unchanged (the hand rotates as one body). On the board:
 
-```
-p_grip = p_palm + r
-v_grip = Jv q̇ + (Jw q̇) × r = (Jv − [r]× Jw) q̇          (a × b = −b × a = −[b]× a)
-```
-
-so `Jv_grip = Jv − crossmat(r) @ Jw`; `Jw` is unchanged (the hand rotates as
-one body).
+> [!IMPORTANT]
+> **✏️ DERIVATION D7: Shifting the Jacobian to the grip point** · [in DERIVATIONS.md](DERIVATIONS.md#d7-shifting-the-jacobian-to-the-grip-point)
+>
+> **Result:** `Jv_grip = Jv − [r]× Jw`, `Jw` unchanged.
+>
+> **Study:** 🟦 **Karen**, part (b): forward kinematics and Jacobians
+>
+> **Class source:** KC §4.2.1 (fixed transform: `v_i = v_(i−1) + ω × (p_i − p_(i−1))`, ω unchanged): the grip point is a fixed transform past the palm.
+>
+> ```
+> r = R · GRIP   (palm origin → grip point, pelvis frame)
+> rigid body:   v_grip = v_palm + ω × r
+>                      = Jv q̇ + (Jw q̇) × r
+>                      = Jv q̇ − r × (Jw q̇)          (a × b = −b × a)
+>                      = (Jv − [r]× Jw) q̇           ([r]× b = r × b)
+> ⇒ Jv_grip = Jv − [r]× Jw;   Jw unchanged (one rigid body has one ω)
+>
+>         [  0   −r_z   r_y ]
+> [r]× =  [ r_z    0   −r_x ]
+>         [−r_y   r_x    0  ]
+> ```
 
 **Where `GRIP = (0.062, ∓0.038, 0)` comes from** *(worked out by us)*. It's
 the point in the palm frame that the closed fingers wrap around. With the
@@ -461,20 +727,7 @@ bar runs through the middle of the closed fingers.
 
 **Step 2: pelvis frame → world, with the pelvis moving.** The world grip
 point is `p = p_c + R_c (p_palm + r)`. Differentiate with the pelvis
-moving at (v, ω):
-
-```
-ṗ = v + ω × (p − p_c) + R_c Jv_grip q̇
-ω_hand = ω + R_c Jw q̇
-```
-
-As a matrix (`a × b = −[b]× a`):
-
-```
-             pelvis v    pelvis ω             this chain's 10 joints     other arm (7)
-J_hand = [     I       −[p − p_c]×            R_c Jv_grip                   0      ]   v rows
-         [     0           I                  R_c Jw                        0      ]   ω rows
-```
+moving at (v, ω) and write the result as a matrix (derivation D8 below).
 
 The chain's 10 columns go to `U[name]` for the waist and that arm; the other
 arm's columns are zero. This is MKC §3 Step 1 (expand each chain to the
@@ -482,6 +735,36 @@ full joint list with zero columns). The pelvis columns are the rigid-body
 velocity formula of MKC Step 2, with the pelvis as the moving frame. Making
 the pelvis itself an unknown is **ours** (the notes only combine chains
 relative to each other).
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D8: The floating-base hand Jacobian** · [in DERIVATIONS.md](DERIVATIONS.md#d8-the-floating-base-hand-jacobian)
+>
+> **Result:** `J_hand = [[I₃, −[p − p_c]×, R_c Jv_grip, 0], [0, I₃, R_c Jw, 0]]`, 6×23; and `J_torso = [I₆ 0]`.
+>
+> **Study:** 🟦 **Karen**, part (b): forward kinematics and Jacobians
+>
+> **Class source:** MKC §3 Step 1 (put each chain's Jacobian in its own columns, zeros elsewhere) and Step 2 (differentiate through a rotating frame: `Ṙᵀ` gives the `[p]× Jω` term); IK §6 (`Ṙ = [ω]×R`).
+>
+> **Ours:** treating the pelvis as 6 extra unknowns (v, ω). In class the base was fixed; the algebra is the same as MKC Step 2.
+>
+> ```
+> MKC Step 1 (full width): each chain's Jacobian goes in its own columns, 0 elsewhere
+>    unknowns q̇_c = [v (3), ω (3), waist (3), left arm (7), right arm (7)],   N = 23
+>    chain pelvis → waist → left arm → palm fills columns waist + left arm; right arm columns = 0
+> MKC Step 2 (a frame that moves): here the moving frame is the pelvis (p_c, R_c) in the world
+> p = p_c + R_c p_rel,          p_rel = p_palm + r   (pelvis frame)
+> ṗ = ṗ_c + Ṙ_c p_rel + R_c ṗ_rel                          (product rule)
+>   = v + [ω]× R_c p_rel + R_c Jv_grip q̇                   (Ṙ_c = [ω]× R_c, IK §6;  D7)
+>   = v + ω × (p − p_c) + R_c Jv_grip q̇                    (R_c p_rel = p − p_c)
+>   = v − [p − p_c]× ω + R_c Jv_grip q̇                     (a × b = −[b]× a)
+> ω_hand = ω + R_c Jw q̇                                    (angular velocities add, KC §4.2.2)
+>
+>              v       ω              this chain (10)     other arm (7)
+> J_hand = [   I₃   −[p − p_c]×        R_c Jv_grip            0  ]    v rows
+>          [   0       I₃              R_c Jw                 0  ]    ω rows      → 6 × 23
+> compare MKC:  J^v = R_fᵀ(J^v_r − J^v_f) + [p_r − p_f]× J^ω_f   (same [p]× J^ω term, other direction)
+> torso task = pelvis (v, ω) = first 6 unknowns   ⇒   J_torso = [I₆ 0]
+> ```
 
 **Why the grip Jacobian doesn't lose rank, even with straight arms.** A
 straight arm can't move its hand **outward along the arm** (away from the
@@ -494,6 +777,30 @@ produced by some pelvis `(v, ω)`, and the arms do the rest. That's why the
 grip rows stay solvable: the rank loss shows up only in `J_t`, where the
 torso rows also pin the pelvis (§14.2). It's also why `γ_p` can be small
 (§7).
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D9: Why the grip Jacobian keeps full rank** · [in DERIVATIONS.md](DERIVATIONS.md#d9-why-the-grip-jacobian-keeps-full-rank)
+>
+> **Result:** rank J_grip = 10 even with both arms straight, because the pelvis supplies the direction a straight arm loses. The rank loss appears only in J_t.
+>
+> **Study:** 🟦 **Karen**, part (b): forward kinematics and Jacobians
+>
+> **Class source:** background only: GI §2.5 (singularity = temporary rank deficiency, huge q̇ nearby), GI §4(c) (γ as small as the singular values may go); HW6 P2 (near-singular 3 DOF).
+>
+> **Ours:** the whole rank argument.
+>
+> ```
+> straight arm: loses 1 direction, the hand moving outward along the arm (mostly vertical here)
+> pelvis (v, ω) moves the hands by:
+>    left:   v + ω × (p_L − p_c)
+>    right:  v + ω × (p_R − p_c)
+>    common part:  v            → any vector
+>    difference:   ω × (p_L − p_R),  p_L − p_R ≈ 0.44 ŷ  → any vector ⊥ to the bar (via ω_x, ω_z)
+> ⇒ any pair (left outward, right outward) can be made by some (v, ω); the arms do the rest
+> ⇒ the 10 grip rows stay independent → rank 10 → small γ_p = 0.02 is safe
+> in J_t the torso rows [I₆ 0] also fix (v, ω) → nothing left to cover outward
+> ⇒ two rows of J_t nearly dependent → σ_min(J_t) → 0 (one per straight arm)
+> ```
 
 ---
 
@@ -523,6 +830,8 @@ The torso error in `ẋ_r` is capped at e_max = 0.10. Startup is
 Newton–Raphson: the same step with λ = 1/dt, 300 times, from an arms-up
 guess (§8, §12, §13).
 
+✏️ **Board:** D2, D10, D11, D12, D13, D17, D18, D19 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
+
 ### Q8. How do you prioritize or weight the tasks?
 
 **Strict priority, not weights: grip (and joint limits) first, torso and
@@ -547,6 +856,8 @@ waist second, joint goal last.**
   but don't fight the press), 0 shoulder pitch (left to the tasks) (§8,
   §9).
 
+✏️ **Board:** D13, D14 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
+
 ### Q9. Are the tasks always achievable? How do you handle conflicts?
 
 **No, and on purpose: the sliders make the torso target unreachable.** The
@@ -554,6 +865,8 @@ grip always wins and the torso stops at the edge of reach, then recovers
 when the target comes back (the next loop is the normal one).
 The slider ranges never make the **grip** itself impossible, so the
 primary can always be met (§14).
+
+✏️ **Board:** D13 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
 
 ### Q10. What singularities, and how do you handle them? Why damped?
 
@@ -580,6 +893,8 @@ pseudo-inverse's gain 1/σ blows up exactly there; the damped gain
 σ/(σ² + γ²) is at most 1/(2γ) and goes to 0 in a direction that can't be
 reached, so the solver gives up smoothly instead of exploding. Cost: a
 little tracking error, which we put on the torso (§7.1).
+
+✏️ **Board:** D9, D11, D16, D17 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
 
 ### Q12. Is there anything it can't handle?
 
@@ -610,6 +925,30 @@ def dinv(J, gamma):
 **What it minimizes** (GI §2.5): `‖J q̇ − ẋ‖² + γ²‖q̇‖²`. With γ = 0 it's the
 pseudo-inverse: the smallest `q̇` that meets (or best fits) the task.
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D10: The damped inverse from least squares** · [in DERIVATIONS.md](DERIVATIONS.md#d10-the-damped-inverse-from-least-squares)
+>
+> **Result:** `J† = Jᵀ (J Jᵀ + γ² I)⁻¹` minimizes `‖J q̇ − ẋ‖² + γ² ‖q̇‖²`: the left inverse of the task with extra rows `γI q̇ → 0`.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** GI §2.5 (cost `½‖v − Jq̇‖² + ½γ²‖q̇‖²` = extra rows `[J; γI]`, left inverse, reproduced below), GI §1.5 (both forms equal: multiply out), GI §1.2–1.3 (left/right inverse); HW6 P2(c) (γ = 0.01, 0.1); Set 7 P3(b) (γ = 0.05); Practice Quiz 2 P4.
+>
+> ```
+> GI §2.5:   q̇ = argmin  ½‖ẋ − J q̇‖² + ½γ²‖q̇‖²
+> same as extra task rows:   [ J  ] q̇ → [ ẋ ]          ‖[J; γI] q̇ − [ẋ; 0]‖² = ‖Jq̇ − ẋ‖² + γ²‖q̇‖²
+>                            [ γI ]      [ 0 ]          A = [J; γI] is (M+N)×N: tall, always full column rank
+> left inverse (GI §1.3):    q̇ = (AᵀA)⁻¹ Aᵀ b
+>       AᵀA = JᵀJ + γ²I,      Aᵀb = Jᵀẋ + γI·0 = Jᵀẋ
+>       q̇ = (JᵀJ + γ²I)⁻¹ Jᵀ ẋ                       (23×23 inverse)
+> (same by calculus:  ∂/∂q̇ = −Jᵀ(ẋ − Jq̇) + γ²q̇ = 0)
+> GI §1.5, multiply out:   Jᵀ (J Jᵀ + γ² I) = JᵀJJᵀ + γ²Jᵀ = (Jᵀ J + γ² I) Jᵀ
+>              ⇒   (Jᵀ J + γ² I)⁻¹ Jᵀ = Jᵀ (J Jᵀ + γ² I)⁻¹
+>                  q̇ = Jᵀ (J Jᵀ + γ² I)⁻¹ ẋ = J† ẋ            (19×19 inverse: the code's dinv)
+> γ = 0:  J⁺ = Jᵀ (J Jᵀ)⁻¹, the right inverse (GI §1.2); J Jᵀ singular at a singularity → fails
+> γ > 0:  eigenvalues of J Jᵀ + γ² I are σ² + γ² ≥ γ² > 0 → always invertible
+> ```
+
 **In SVD terms** (GI §1.6), each gain 1/σ becomes
 
 ```
@@ -618,10 +957,36 @@ pseudo-inverse: the smallest `q̇` that meets (or best fits) the task.
                 ≈ σ/γ² → 0 as σ → 0      (singular direction: the solver gives up)
 ```
 
-| Inverse | γ | Max gain 1/(2γ) *(hand calc)* | Why |
+| Inverse | γ | Max gain 1/(2γ) *(hand calc, ✏️ D11)* | Why |
 |---|---|---|---|
 | `J_p†` (grip + limit rows) | γ_p = 0.02 (ours) | 25 | `J_grip` doesn't lose rank (the pelvis covers what a straight arm can't, §6), so small γ keeps the grip nearly exact |
 | `J_t†` (task t) | γ_t = 0.05 (Set 7 3(b)) | 10 | the straight-arm singularity lives in `J_t` (§14) |
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D11: The damped gain in SVD terms and its maximum** · [in DERIVATIONS.md](DERIVATIONS.md#d11-the-damped-gain-in-svd-terms-and-its-maximum)
+>
+> **Result:** each direction's gain `1/σ` becomes `σ/(σ² + γ²)`: ≈ 1/σ when σ ≫ γ, → 0 as σ → 0, at most `1/(2γ)` at σ = γ (25 for γ_p, 10 for γ_t).
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** GI §1.6 (SVD; damped `sᵢ/(sᵢ² + γ²)`; explicit blending), GI §4(c) (choosing γ); HW6 P2(c)–(e) (this exact formula, γ = 0.01 vs 0.1); Quiz 2 P3 (achieved velocity `s²/(s² + γ²)`).
+>
+> **Ours:** the maximum 1/(2γ) (one derivative).
+>
+> ```
+> J = U Σ Vᵀ                    (U, V orthogonal;  Σ = diag(σ))
+> J Jᵀ + γ² I = U Σ² Uᵀ + γ² U Uᵀ = U (Σ² + γ² I) Uᵀ
+> J† = V Σ Uᵀ · U (Σ² + γ² I)⁻¹ Uᵀ = V diag( σ / (σ² + γ²) ) Uᵀ
+> compare J⁺ = V diag(1/σ) Uᵀ
+>
+> g(σ) = σ / (σ² + γ²)
+>    σ ≫ γ:   ≈ σ/σ² = 1/σ          (nearly exact)
+>    σ → 0:   ≈ σ/γ² → 0            (gives up that direction)
+> max:   g'(σ) = (σ² + γ² − 2σ²) / (σ² + γ²)² = 0   ⇒   σ = γ
+>        g(γ) = γ / (2γ²) = 1/(2γ)
+>        vs undamped 1/σ = 1/γ there  →  exactly half: γ is the σ where damping takes over
+> numbers:   γ_p = 0.02 → 1/0.04 = 25        γ_t = 0.05 → 1/0.10 = 10
+> ```
 
 **The trade-off** (GI §4(c)): damping costs accuracy always, and buys
 bounded speeds near singularities. Set 7 3(b) showed γ = 0.01 oscillating
@@ -653,7 +1018,7 @@ that stays bounded and smooth there.**
    * healthy directions (σ ≫ γ): about `1/σ`, essentially exact;
    * near singular (σ → 0): goes to 0, so the solver stops trying in that
      direction instead of exploding;
-   * never more than `1/(2γ)`: 10 for γ_t = 0.05 *(hand calc: the
+   * never more than `1/(2γ)`: 10 for γ_t = 0.05 *(hand calc, ✏️ D11: the
      derivative of σ/(σ² + γ²) is zero at σ = γ, giving γ/(2γ²) = 1/(2γ))*.
 
    So when the pelvis is commanded too low, the damped secondary simply
@@ -704,6 +1069,23 @@ q̇ = J_p† ẋ_p + (I − J_p† J_p) q̇_secondary
 * `I − J_p† J_p`: the **null-space projector**. It keeps only the part of
   `q̇_secondary` that leaves the primary alone (`J_p (I − J_p† J_p) ≈ 0`).
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D12: The null-space projector** · [in DERIVATIONS.md](DERIVATIONS.md#d12-the-null-space-projector)
+>
+> **Result:** `J (I − J⁺J) = 0`, so the secondary can't disturb the task; `I − J_t†J_t` keeps 23 − 19 = 4 directions.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** GI §1.4 (`J J⁺ J = J`), GI §3 (`q̇ = J†v + (I − J†J) q̇_sec`; with J⁺ the achieved task velocity is independent of the secondary; damped blends); Set 7 P2(c) (joint centering in the null space).
+>
+> ```
+> pseudo-inverse property:   J J⁺ J = J        (from SVD: U Σ (1/Σ) Σ Vᵀ = U Σ Vᵀ)
+> J (I − J⁺ J) q̇_s = (J − J J⁺ J) q̇_s = (J − J) q̇_s = 0
+> ⇒ whatever q̇_s is, the projected part changes none of the task rows
+> damped:   J J† = U diag( σ²/(σ² + γ²) ) Uᵀ ≈ I   when σ ≫ γ   ⇒   J (I − J† J) ≈ 0
+> size:     null space dimension = N − rank = 23 − 19 = 4 = trace(I − J⁺J)
+> ```
+
 ### 8.2 Our two lines (`G1.solve()`)
 
 ```
@@ -745,6 +1127,28 @@ with what the grip needs.
   and the pelvis just stops. **Without the correction** (one damped solve)
   the hands slide off their spots on the bar (`before_no_primary.png`,
   §14.7).
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D13: The primary correction holds the grip** · [in DERIVATIONS.md](DERIVATIONS.md#d13-the-primary-correction-holds-the-grip)
+>
+> **Result:** `q̇_c = J_p† ẋ_rp + (I − J_p† J_p) q̇_s` meets the grip (`J_p q̇_c ≈ ẋ_rp`) whatever q̇_s is, and equals q̇_s when everything is reachable.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** GI §3 (same formula, achieved `J_p q̇ = J_p J_p⁺ v_p`); Set 7 P2(b) (extra primary rows) and P3(c).
+>
+> **Ours:** nesting it twice: the full task-t solution becomes the secondary of a grip-only primary.
+>
+> ```
+> (1) multiply by J_p:
+>     J_p q̇_c = J_p J_p† ẋ_rp + (J_p − J_p J_p† J_p) q̇_s
+>             ≈ ẋ_rp + (J_p − J_p) q̇_s = ẋ_rp            (J_p J_p† ≈ I: γ_p small, rank 10 by D9)
+>     → grip met every tick; any shortfall lands on the torso
+>
+> (2) reachable: q̇_s already meets the grip rows (they're in task t): J_p q̇_s = ẋ_rp
+>     q̇_c = J_p† (J_p q̇_s) + q̇_s − J_p† J_p q̇_s = q̇_s
+>     → the correction changes nothing in the normal motion
+> ```
 
 ### 8.4 Why the grip rows are also in task t
 
@@ -817,6 +1221,29 @@ the waypoints (`sl`, `sr`, held at `TUCK` in both cases).
 **Why gain 0.1 on the elbow:** strong enough to bend the arm back after it
 was straight, weak enough not to fight the torso at the top press.
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D14: Joint goal time constants** · [in DERIVATIONS.md](DERIVATIONS.md#d14-joint-goal-time-constants)
+>
+> **Result:** each joint relaxes to its goal with τᵢ = 1/(λ_s Kᵢ): roll 67 ms, yaw/wrists/waist 200 ms, elbow 2 s.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** GI §3.3 (`q̇_sec = λ_s (q_goal − q)`), GI §3.1 (λ_s sets the convergence speed); Set 7 P2(c) (λ = 5 joint centering) and P3(c) (elbow-only goal, λ_s = 5); per-joint weights like W in HW6 P1 / Quiz 2 P4; τ = 1/λ as in IK §3.2.
+>
+> **Ours:** the per-joint K values.
+>
+> ```
+> q̇ᵢ = λ_s Kᵢ (q_goal,i − qᵢ)       (if nothing else acted on the joint)
+> ⇒  (q_goal − q)˙ = −λ_s Kᵢ (q_goal − q)   ⇒   decays as e^(−λ_s Kᵢ t),   τᵢ = 1/(λ_s Kᵢ)
+> λ_s = 5 /s:
+>    shoulder roll   K = 3    → τ = 1/15  ≈ 67 ms     (elbows tucked firmly)
+>    yaw, wrists,    K = 1    → τ = 1/5   = 200 ms
+>    waist
+>    elbow           K = 0.1  → τ = 1/0.5 = 2 s       (slow: bends back, doesn't fight the press)
+>    shoulder pitch  K = 0    → no pull                (left to the tasks)
+> (it's projected by I − J_t†J_t, D12, so only the part that leaves the tasks alone acts)
+> ```
+
 ### 9.2 The 7th DOF
 
 With the shoulder and the whole hand pose fixed, a 7-joint arm has one
@@ -859,6 +1286,24 @@ meets a row only approximately.
   joint lands on its limit, not past it.
 * The legs are in no task and stay at 0, so they need no limit handling.
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D15: The joint-limit row** · [in DERIVATIONS.md](DERIVATIONS.md#d15-the-joint-limit-row)
+>
+> **Result:** a locked joint gets the row `eᵢᵀ q̇ = (limit − qᵢ)/dt`, which lands it exactly on the limit.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** Set 7 P2(b) (add a joint as an extra primary task row, `ẋ_r = −λ x₇`); IK §3.2 (`q_k = q_(k−1) + dt q̇`).
+>
+> **Ours:** rate `(limit − q)/dt`, i.e. λ = 1/dt so it lands in one tick (same idea as D19).
+>
+> ```
+> predict:     qᵢ⁺ = qᵢ + dt q̇ᵢ          lock joint i if qᵢ⁺ > q_hi or qᵢ⁺ < q_lo
+> want:        qᵢ + dt · rate = limit    ⇒    rate = (limit − qᵢ) / dt
+> row:         eᵢᵀ q̇ = rate,   eᵢᵀ = row i of I₂₃ (picks joint i's column)
+> example:     elbow at 1.295, lock 1.30:   rate = 0.005 / 0.01 = 0.5 rad/s → lands on 1.30
+> ```
+
 ### 10.2 The elbow lock: 1.30 instead of 2.09
 
 `ELBOW_LOCK = 1.30` in `robot.py` replaces the URDF's upper elbow limit.
@@ -867,18 +1312,34 @@ The elbow is 0 when bent 90° and **1.45 when straight**; the URDF allows
 changes the reach (its column of `J_t` loses its effect), so an arm stopped
 there can get stuck. Ours, not from class.
 
-**How much reach 1.30 gives up** *(hand calc)*. Shoulder to wrist, with
+**How much reach 1.30 gives up** *(hand calc, ✏️ D16)*. Shoulder to wrist, with
 upper arm `a`, forearm `b` and a bend `φ` away from straight (law of
-cosines):
-
-```
-d(φ) = √(a² + b² + 2ab cos φ)        d(0) = a + b (straight)
-a = b:   d(φ) / d(0) = cos(φ/2)      (a = b is the worst case; unequal links lose less)
-φ = 1.45 − 1.30 = 0.15 rad   →   cos(0.075) ≈ 0.997
-```
-
-So the arm keeps at least 99.7 % of its full reach: it still looks
+cosines, D16 below). So the arm keeps at least 99.7 % of its full reach: it still looks
 straight.
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D16: Elbow lock reach: law of cosines** · [in DERIVATIONS.md](DERIVATIONS.md#d16-elbow-lock-reach-law-of-cosines)
+>
+> **Result:** locking at 1.30 instead of straight (1.45) keeps ≥ `cos(0.075)` ≈ 99.7 % of the arm's reach.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** law of cosines, as in Set 7 P3's start pose (`acos((0.7 − 0.15)/(2·0.4))`) and the 3 DOF / planar IK of HW4 P1–P2 and Quiz 1 P4.
+>
+> **Ours:** the reach-ratio bound.
+>
+> ```
+> upper arm a, forearm b, bend φ away from straight  →  inside angle at the elbow = π − φ
+> d² = a² + b² − 2ab cos(π − φ) = a² + b² + 2ab cos φ          (cos(π − φ) = −cos φ)
+> straight:  d(0) = a + b
+> a = b:     d² = 2a² (1 + cos φ) = 4a² cos²(φ/2)              (1 + cos φ = 2 cos²(φ/2))
+>            d / d(0) = 2a cos(φ/2) / 2a = cos(φ/2)
+> a = b is the worst case:
+>            (d / d(0))² = [(a + b)² − 2ab(1 − cos φ)] / (a + b)²  = 1 − [2ab/(a + b)²](1 − cos φ)
+>            2ab/(a + b)² ≤ ½                                  ((a − b)² ≥ 0), equality at a = b
+> numbers:   φ = 1.45 − 1.30 = 0.15 rad
+>            cos(0.075) ≈ 1 − 0.075²/2 = 1 − 0.0028 = 0.997   →  ≥ 99.7 % of full reach
+> ```
 
 **What each part does** (seen in RViz with the pelvis held too low, then
 the sliders reset):
@@ -902,7 +1363,7 @@ can't:
 
 1. **`λe` grows without bound.** Command the hang at −1.5 and the pelvis
    stops at about −0.78, so the error is 0.72 m and `λe` asks for
-   `20 × 0.72 ≈ 14 m/s` *(hand calc)*.
+   `20 × 0.72 ≈ 14 m/s` *(hand calc, ✏️ D17)*.
 2. **Near the singularity a step can be big.** The secondary can still ask
    for several rad/s; in one 10 ms step that's far enough that the
    linearization no longer holds, and the correction can't fully undo what
@@ -928,7 +1389,7 @@ catch up when the target comes back. The normal muscle-up's torso error is
 far below 0.10 (you can't see a gap between commanded and actual pelvis in
 `plot_muscleup.png` except a little at the hang), so the cap never touches
 the normal motion. 2 m/s of feedback is about 7× the fastest spline speed
-(0.30 m/s, §19.4), so the torso still catches up fast *(hand calc:
+(0.30 m/s, §19.4), so the torso still catches up fast *(hand calc, ✏️ D17:
 2 / 0.30 ≈ 7)*.
 
 **Without any cap**, far out of reach, the waist folds to its limit and
@@ -956,6 +1417,33 @@ normal muscle-up (the elbow, about 2.3 rad/s, readable off
 Lower values visibly slowed the press: the torso fell behind its path.
 Out of reach it keeps the secondary's request small enough that one
 10 ms step stays in the range where the linearization holds.
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D17: The two caps** · [in DERIVATIONS.md](DERIVATIONS.md#d17-the-two-caps)
+>
+> **Result:** uncapped feedback would ask 14 m/s; the cap limits it to `λ e_max = 2 m/s` (≈ 7× the fastest spline speed); scaling q̇_s keeps its direction.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** motivation only: GI §2.5 (near a singularity the speeds are "not achievable"), GI §4(c); joint-speed scaling in HW6 P1 (`ν = q̇ / q̇_max`).
+>
+> **Ours:** both caps.
+>
+> ```
+> why: hang at −1.5, pelvis stuck at −0.78  →  e = 1.5 − 0.78 = 0.72 m
+>      λ e = 20 × 0.72 = 14.4 m/s                     (grows without bound)
+>
+> error cap:   e ← e · min(1, e_max / |e|)             (same direction, |e| ≤ e_max)
+>              (position and rotation separately)
+>              max feedback = λ e_max = 20 × 0.10 = 2 m/s (and 2 rad/s)
+>              vs fastest spline speed 0.30 m/s (D23):  2 / 0.30 ≈ 7×
+>
+> speed cap:   s = min(1, v_max / fastest(q̇_s)),    q̇_s ← s q̇_s
+>              J (s q̇_s) = s (J q̇_s)   → every row scaled by the same s
+>              → same direction, same proportions, just slower
+>              (clipping one joint changes the direction → rows no longer met in proportion)
+>              v_max = 2.5 > 2.3 (fastest normal joint, the elbow) → never acts normally
+> ```
 
 ### 11.3 The two together
 
@@ -1033,6 +1521,26 @@ self.fkin();  self.error(tg)
 by `|ω| dt` about `ω/|ω|` is the exact integral and keeps `R_c`
 orthonormal. `R + dt[ω]×R` would slowly stop being a rotation.
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D18: Exact pelvis rotation update** · [in DERIVATIONS.md](DERIVATIONS.md#d18-exact-pelvis-rotation-update)
+>
+> **Result:** `R_c ← Rot(ω/|ω|, |ω| dt) R_c` is exact for constant ω; the Euler step `R + dt[ω]×R` drifts off a rotation by dt² per step.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** IK §6 (`Ṙ = [ω]×R`), IK §6.1 (rotation about a constant axis: `R = R₀ Rot(n, α)`, `ω = R₀ n α̇`; a constant ω over dt is exactly this with α = |ω|dt); HW5 P4 (gimbal, `Rotn`).
+>
+> **Ours:** the Euler-drift check.
+>
+> ```
+> Ṙ = [ω]× R,  ω constant over dt   ⇒   R(t + dt) = e^([ω]× dt) R(t)
+> e^([ω]× dt) = Rot(ω̂, |ω| dt)                     (Rodrigues: rotate by angle |ω|dt about ω̂)
+> Euler instead:   R⁺ = (I + dt [ω]×) R
+>    (I + dt[ω]×)ᵀ (I + dt[ω]×) = (I − dt[ω]×)(I + dt[ω]×)      ([ω]×ᵀ = −[ω]×)
+>                               = I − dt² [ω]×²   ≠ I
+>    → R⁺ is not orthonormal; the dt² error adds up every tick
+> ```
+
 ---
 
 ## 13. The start: Newton–Raphson
@@ -1052,6 +1560,23 @@ most of the remaining error, so 300 is far more than enough for the grips
 to land on the bar (the damping stops it short of a perfect 1e-6). The
 pelvis is an unknown too, so it moves a little off its target during the
 start; the feedback removes that in the first ticks.
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D19: Newton-Raphson from the IK step** · [in DERIVATIONS.md](DERIVATIONS.md#d19-newton-raphson-from-the-ik-step)
+>
+> **Result:** with `ẋ_d = 0` and `λ = 1/dt`, one IK step is `Δq = J† e`, a (damped) Newton–Raphson step.
+>
+> **Study:** 🟧 **Sam**, part (c): the IK (priorities, weighting, singularities)
+>
+> **Class source:** IK §1 (`qᵢ = qᵢ₋₁ + c J⁻¹ e`, c = 1; the initial guess picks the multiplicity), IK §3.2 (velocity IK "subsumes" Newton–Raphson); HW4 P2 (Newton–Raphson, full steps).
+>
+> ```
+> one tick:    Δq = dt q̇ = dt · J† (ẋ_d + λ e)
+> startup:     ẋ_d = 0,  λ = 1/dt
+>              Δq = dt · J† (e / dt) = J† e
+> Newton–Raphson (IK §1):   q_k = q_(k−1) + c J⁻¹ e,   c = 1   ✓   (J⁻¹ → damped J†)
+> 300 iterations from the arms-up guess; the guess picks the branch
+> ```
 
 **Why the guess matters** (IK §1): Newton–Raphson converges to the solution
 nearest the guess, and that branch (which way the elbows point, which way
@@ -1129,7 +1654,7 @@ support slider above +0.19 (`top:=0.35`):
 
 **Recovery.** Drag the slider back (or *reset to start*): the torso
 catches up within a fraction of a second (the feedback time constant is
-`1/λ = 50 ms`, *hand calc*), the bend goal bends the arms again, and the
+`1/λ = 50 ms`, *hand calc, ✏️ D2*), the bend goal bends the arms again, and the
 next loop is the normal muscle-up.
 
 ### 14.5 Every slider at its limit at once
@@ -1213,6 +1738,8 @@ joints chattering (§15).
 | BOTTOM, TOP | −0.78, +0.19 | found with the node: the lowest/highest height where the terminal doesn't say "out of reach" |
 | slider rate | 0.3 m/s | the normal motion's own peak pelvis speed |
 
+✏️ **Board:** D2, D11, D16, D17, D24, D25 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
+
 ### Q14. Could you have tuned it better than guess and check?
 
 **Yes: measure instead of eyeballing, and set some values from an
@@ -1230,7 +1757,7 @@ the bar, oscillation, chatter) is obvious in RViz. What we'd do (§15.3):
 2. **Set some values from equations:**
    * **λ:** each tick the error shrinks by about `(1 − λ dt)`, so
      `λ dt < 1` avoids overshoot, i.e. `λ < 100` at 100 Hz. λ = 20 shrinks
-     it 20 % per tick, a 50 ms time constant *(hand calc)*.
+     it 20 % per tick, a 50 ms time constant *(hand calc, ✏️ D2)*.
    * **γ:** the damped gain `σ/(σ² + γ²)` is half the undamped `1/σ` at
      `σ = γ`, so γ is the σ where damping takes over. Log the smallest σ
      of `J_t` while dragging the bottom slider and set γ to its value at
@@ -1242,6 +1769,8 @@ the bar, oscillation, chatter) is obvious in RViz. What we'd do (§15.3):
    γ = 0 when the smallest σ is large, rising as it falls. That removes the
    trade-off we tuned by hand: a bigger γ calms straight arms but makes the
    torso lag everywhere.
+
+✏️ **Board:** D2, D11, D17 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
 
 ---
 
@@ -1281,7 +1810,7 @@ so the normal motion goes as straight-armed as it can without locking.
 |---|---|---|
 | `BOTTOM`, default hang | −0.78 | the lowest hang still in reach: arms nearly straight, nothing locked (found as above) |
 | `TOP`, default support | +0.19 | the highest support still in reach, the same way |
-| bottom slider, low end | −1.20 | 42 cm past reach *(hand calc: 1.20 − 0.78)*, far enough to show it doesn't matter how far (the error cap, §11.1) |
+| bottom slider, low end | −1.20 | 42 cm past reach *(hand calc, ✏️ D25: 1.20 − 0.78)*, far enough to show it doesn't matter how far (the error cap, §11.1) |
 | bottom slider, high end | −0.50 | a bent-arm hang that stays below PULL (−0.45), so the pull still goes up |
 | top slider, low end | −0.05 | a bent-arm support that stays above DIP (−0.15), so the press still goes up |
 | top slider, high end | +0.60 | 41 cm past reach, for the same reason as −1.20 |
@@ -1289,8 +1818,26 @@ so the normal motion goes as straight-armed as it can without locking.
 | `WIDTH`, default grip | 0.22 per side (0.44 apart) | a normal muscle-up grip, a bit wider than the shoulders |
 | `SIDEWAYS_MAX` | 0.40 | the wrist rolls hit their limits from about 0.20; past 0.40 nothing new to see |
 | `RATE` | 0.3 m/s | the muscle-up's own peak pelvis speed (§19.4, §22.3) |
-| `ELBOW_LOCK` | 1.30 rad | keeps ≥ 99.7 % of the reach *(hand calc, §10.2)* |
+| `ELBOW_LOCK` | 1.30 rad | keeps ≥ 99.7 % of the reach *(hand calc, ✏️ D16, §10.2)* |
 | `emax`, `vmax` | 0.10, 2.5 | guess and check, §15.1 |
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D25: Geometry and slider-range numbers** · [in DERIVATIONS.md](DERIVATIONS.md#d25-geometry-and-slider-range-numbers)
+>
+> **Result:** hands 0.44 m apart; the slider ends are 42 cm and 41 cm past reach.
+>
+> **Study:** 🟧 **Sam**, part (d): tuning
+>
+> **Class source:** arithmetic on the values in `robot.py` and `scenarios.py`.
+>
+> **Ours:** all of it.
+>
+> ```
+> hands:          ±0.22 from the middle  →  2 × 0.22 = 0.44 m apart
+> pelvis height:  bar 1.6 + (−0.78) = 0.82 m above the floor at the hang
+> bottom slider:  1.20 − 0.78 = 0.42 m past reach
+> top slider:     0.60 − 0.19 = 0.41 m past reach
+> ```
 
 **What tells you it's out of reach** while a demo runs: the terminal
 prints "left/right arm straight (elbow at the lockout): out of reach" once
@@ -1330,11 +1877,11 @@ the chatter is gone with the least torso lag.
 * **λ.** With the feedback alone, each tick the error goes from `e` to
   about `(1 − λ dt) e`. For no overshoot we need `λ dt < 1`, so `λ < 100`
   at 100 Hz. λ = 20 removes 20 % of the error per tick, a time constant of
-  `1/λ = 50 ms` *(hand calc)*. Bigger is faster tracking but closer to the
+  `1/λ = 50 ms` *(hand calc, ✏️ D2)*. Bigger is faster tracking but closer to the
   tick rate.
 * **γ.** Along a direction with singular value σ the damped gain is
   `σ/(σ² + γ²)`. At `σ = γ` it is `1/(2γ)`, half of the undamped `1/σ`
-  *(hand calc)*. So γ picks the σ below which the solver starts giving up.
+  *(hand calc, ✏️ D11)*. So γ picks the σ below which the solver starts giving up.
   We'd print the smallest σ of `J_t` while dragging the bottom slider and
   set γ_t to its value when the elbow reaches the lock: damping then
   only matters at straight arms.
@@ -1393,6 +1940,8 @@ Trajectories notes' terms (Traj §1.4). Interior waypoints get the average of
 their neighbors' slopes so the body flows through PULL and DIP; holds and
 the ends get zero velocity. Pelvis x is chosen to keep the center of mass
 roughly over the bar (§19).
+
+✏️ **Board:** D20, D21, D22, D23 (boxes below, or [DERIVATIONS.md](DERIVATIONS.md)).
 
 ### Q13. What's from class and what's yours?
 
@@ -1512,6 +2061,23 @@ The roll and yaw of the pelvis aren't fields: they're held at 0, but they
 **are** still rows of the torso task (all 6 pelvis components are
 prescribed).
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D20: Desired pelvis velocity from the waypoint fields** · [in DERIVATIONS.md](DERIVATIONS.md#d20-desired-pelvis-velocity-from-the-waypoint-fields)
+>
+> **Result:** `p_d = PBAR + (x, y, z)`, `v_d = (ẋ, ẏ, ż)`; `R_d = Roty(pitch)` gives `ω_d = ŷ · pitch_dot`.
+>
+> **Study:** ⬜ **Both**, Other: trajectory and sliders
+>
+> **Class source:** IK §6.2 (Euler angles: each `Rot` adds `ω = R n α̇`), IK §6 (`Ṙ = [ω]×R`); HW6 P3 (`R_d = Rotz(π/2 s_R)`, `ω_d = e_z (π/2) ṡ_R`); HW5 P4.
+>
+> ```
+> position:   p_d = PBAR + (x, y, z)          ⇒   v_d = (ẋ, ẏ, ż)      (PBAR constant)
+> lean:       R_d = Roty(pitch(t))
+>             Ṙ_d = [ŷ]× Roty(pitch) · pitch_dot          (rotation about a fixed axis ŷ)
+> compare     Ṙ = [ω]× R   ⇒   ω_d = ŷ · pitch_dot
+> numbers:    pelvis z = −0.78 from the bar  →  world z = 1.6 − 0.78 = 0.82 m
+> ```
+
 ### 19.2 The waypoints
 
 | Waypoint | x | z | pitch | Body |
@@ -1537,6 +2103,29 @@ Each field, between two waypoints, is a cubic (Traj §2.3,
 p(τ) = c0 + c1 τ + c2 τ² + c3 τ³
 c0 = p0,  c1 = v0,  c2 = 3(pf − p0)/T² − vf/T − 2v0/T,  c3 = −2(pf − p0)/T³ + vf/T² + v0/T²
 ```
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D21: Cubic spline coefficients** · [in DERIVATIONS.md](DERIVATIONS.md#d21-cubic-spline-coefficients)
+>
+> **Result:** `c0 = p0`, `c1 = v0`, `c2 = 3(pf − p0)/T² − vf/T − 2v0/T`, `c3 = −2(pf − p0)/T³ + (vf + v0)/T²`.
+>
+> **Study:** ⬜ **Both**, Other: trajectory and sliders
+>
+> **Class source:** Traj §2.3 (Cubic Spline: same four conditions, same c0…c3; also the matrix form `Y`), Traj §1.2 (smoothness: C¹ = continuous velocity); HW4 P3 (cubic vs quintic); HW5 P1 solution (`spline(t, T, p0, pf, v0, vf)`); Quiz 2 P1 (segments with matched velocities).
+>
+> ```
+> p(τ) = c0 + c1 τ + c2 τ² + c3 τ³        ṗ(τ) = c1 + 2c2 τ + 3c3 τ²        τ ∈ [0, T]
+> p(0) = p0   ⇒   c0 = p0
+> ṗ(0) = v0   ⇒   c1 = v0
+> p(T) = pf   ⇒   c2 T² + c3 T³  = pf − p0 − v0 T            (i)
+> ṗ(T) = vf   ⇒   2c2 T + 3c3 T² = vf − v0                   (ii)
+> (ii) − (2/T)(i):   c3 T² = vf − v0 − 2(pf − p0)/T + 2v0
+>                ⇒   c3 = −2(pf − p0)/T³ + (vf + v0)/T²
+> (i)/T² − c3 T:     c2 = (pf − p0)/T² − v0/T − c3 T
+>                ⇒   c2 = 3(pf − p0)/T² − vf/T − 2v0/T
+> C¹ at waypoints: neighbors share p and v; 4 coefficients are used up ⇒ acceleration can jump
+> linear in (p0, pf, v0, vf) ⇒ scaling all waypoints by A scales the curve by A (used in D24)
+> ```
 
 **Waypoint velocities** (`Scenario.vel()`, ours):
 
@@ -1572,6 +2161,29 @@ v(DIP,  5.0 s)  z: (SUPPORT − PULL)/(6.5 − 3.5) = (0.19 + 0.45)/3.0  = +0.21
 (PULL's pitch velocity is 0 because its neighbors HANG and DIP both have
 pitch 0, so the lean back peaks exactly at PULL.)
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D22: Waypoint velocities** · [in DERIVATIONS.md](DERIVATIONS.md#d22-waypoint-velocities)
+>
+> **Result:** interior waypoint velocity = slope between its neighbors; 0 at the ends and at holds. PULL z 0.180 m/s; DIP z 0.213 m/s, pitch 0.167 rad/s.
+>
+> **Study:** ⬜ **Both**, Other: trajectory and sliders
+>
+> **Class source:** HW5 P1(b) (give an interior waypoint a nonzero velocity so the joint doesn't stop there), Traj §1.4 (segments, waypoints). Class answer: "imagine a single 4 s spline", i.e. the midpoint velocity of one rest-to-rest cubic = **1.5 ×** the neighbor slope (`vpan = 1.5·π/4`).
+>
+> **Ours:** we use the neighbor slope itself (1× instead of 1.5×): simpler, works for any spacing, still C¹; the cost is that acceleration can jump at the waypoint (the class value avoids that only for two equal rest-to-rest legs).
+>
+> ```
+> interior k:   v_k = (P[k+1] − P[k−1]) / (T[k+1] − T[k−1])
+> ends, or a held value (P[k] equals a neighbor):   v_k = 0
+>
+> muscle-up z:      HANG −0.78 @ 1.5 s,  PULL −0.45 @ 3.5 s,  DIP −0.15 @ 5.0 s,  SUPPORT +0.19 @ 6.5 s
+>    v_z(PULL) = (−0.15 − (−0.78)) / (5.0 − 1.5) = 0.63 / 3.5 = 0.180 m/s
+>    v_z(DIP)  = (0.19 − (−0.45))  / (6.5 − 3.5) = 0.64 / 3.0 = 0.213 m/s
+> muscle-up pitch:  HANG 0,  PULL −0.20,  DIP 0,  SUPPORT +0.30
+>    v_pitch(PULL) = (0 − 0) / 3.5 = 0                  → the lean back peaks exactly at PULL
+>    v_pitch(DIP)  = (0.30 − (−0.20)) / 3.0 = 0.167 rad/s
+> ```
+
 **Worked example, z on the pull** (HANG at 1.5 s → PULL at 3.5 s): `p0 = −0.78`,
 `pf = −0.45`, `v0 = 0` (leaving a hold), `vf = +0.18`, `T = 2`:
 
@@ -1581,7 +2193,7 @@ c3 = −2(0.33)/8 + 0.18/4 + 0 = −0.0825 + 0.045 = −0.0375
 z(τ) = −0.78 + 0.1575 τ² − 0.0375 τ³        check: z(2) = −0.78 + 0.63 − 0.30 = −0.45 ✓
 ```
 
-**What the pelvis does** *(hand calc: the spline formula above, evaluated
+**What the pelvis does** *(hand calc, ✏️ D23: the spline formula above, evaluated
 with the waypoint velocities; this is just `Scenario.curve`)*:
 
 | t (s) | segment | x | z | ż (m/s) | pitch |
@@ -1600,6 +2212,35 @@ The body never stops between 1.5 and 6.5 s. The fastest the spline moves
 the pelvis is **0.30 m/s, at t ≈ 5.5 s in the press**. The way down
 (8.5 → 13 s) mirrors the way up.
 
+> [!IMPORTANT]
+> **✏️ DERIVATION D23: Worked spline and the 0.30 m/s peak** · [in DERIVATIONS.md](DERIVATIONS.md#d23-worked-spline-and-the-030-ms-peak)
+>
+> **Result:** pull: `z(τ) = −0.78 + 0.1575τ² − 0.0375τ³` (ends at −0.45 ✓); fastest pelvis speed 0.30 m/s at t ≈ 5.5 s in the press.
+>
+> **Study:** ⬜ **Both**, Other: trajectory and sliders
+>
+> **Class source:** Traj §2.3 (coefficients), plugged in; the peak from setting the derivative of ż to 0 (calculus).
+>
+> **Ours:** the numbers.
+>
+> ```
+> pull, HANG (1.5 s) → PULL (3.5 s):  p0 = −0.78, pf = −0.45, v0 = 0 (leaves a hold), vf = 0.18, T = 2
+>    pf − p0 = 0.33
+>    c2 = 3(0.33)/4 − 0.18/2 − 0     = 0.2475 − 0.09  = 0.1575
+>    c3 = −2(0.33)/8 + (0.18 + 0)/4  = −0.0825 + 0.045 = −0.0375
+>    z(τ) = −0.78 + 0.1575 τ² − 0.0375 τ³
+>    check:  z(2) = −0.78 + 0.63 − 0.30 = −0.45 ✓     ż(2) = 0.63 − 0.45 = 0.18 ✓
+>    t = 2.0 (τ = 0.5):   z = −0.745,   ż = 0.1575 − 0.028 = 0.129 m/s
+>
+> press, DIP (5.0 s) → SUPPORT (6.5 s):  p0 = −0.15, pf = 0.19, v0 = 0.213, vf = 0 (hold), T = 1.5
+>    pf − p0 = 0.34
+>    c2 = 3(0.34)/2.25 − 0 − 2(0.213)/1.5 = 0.453 − 0.284 = 0.169
+>    c3 = −2(0.34)/3.375 + (0 + 0.213)/2.25 = −0.201 + 0.095 = −0.107
+>    ż(τ) = 0.213 + 2(0.169) τ + 3(−0.107) τ² = 0.213 + 0.338 τ − 0.320 τ²
+>    max:  z̈ = 0.338 − 0.640 τ = 0   ⇒   τ = 0.53   (t ≈ 5.5 s)
+>    ż_max = 0.213 + 0.338(0.53) − 0.320(0.53)² = 0.213 + 0.179 − 0.090 ≈ 0.30 m/s
+> ```
+
 ### 19.5 How the sliders reach the waypoints
 
 The sliders never touch the IK. They rewrite waypoint values
@@ -1613,7 +2254,7 @@ The sliders never touch the IK. They rewrite waypoint values
 
 The slider rate is real target motion, so it goes into `ẋ_d` of
 `ẋ_r = ẋ_d + λe`: a bar moving at 0.3 m/s is tracked instead of trailed by
-`0.3/λ = 15 mm` *(hand calc)*.
+`0.3/λ = 15 mm` *(hand calc, ✏️ D24)*.
 
 **The typewriter's pattern.** `yunit = [0, 0, 0, 0, +1, −1, +1, −1, 0, 0, 0]`,
 one number per waypoint. The spline is linear in the waypoint values, so
@@ -1691,9 +2332,35 @@ velocity fed forward so `ẋ_d` is still the true derivative of `x_d`.
      `A u̇`, we add `Ȧ u`;
    * bottom and top: not fed forward (the slider moves one waypoint and its
      effect on z(t) depends on the spline). The feedback absorbs it: at most
-     about `0.3 / λ = 15 mm` of lag, and only while you drag *(hand calc)*.
+     about `0.3 / λ = 15 mm` of lag, and only while you drag *(hand calc, ✏️ D24)*.
 
    Without feedforward a bar moving at 0.3 m/s would trail by 15 mm.
+
+> [!IMPORTANT]
+> **✏️ DERIVATION D24: Sliders: rate limit, lag and feedforward** · [in DERIVATIONS.md](DERIVATIONS.md#d24-sliders-rate-limit-lag-and-feedforward)
+>
+> **Result:** ≤ 3 mm per tick; a yank from −0.78 to −1.20 takes 1.4 s; without feedforward a 0.3 m/s target trails by `v/λ = 15 mm`; feedforward `∓ḋz/2` and `ẏ = Ȧu + Au̇`.
+>
+> **Study:** ⬜ **Both**, Other: trajectory and sliders
+>
+> **Class source:** IK §3.2 (feedforward ẋ_d + feedback λe, bandwidth λ, time constant 1/λ); product rule as in IK §6.2 / HW5 P4 (`wd = nO·betadot + Rotn(nO, beta) @ ny()·alphadot`).
+>
+> **Ours:** the rate limit and the lag estimate.
+>
+> ```
+> rate limit:    per tick ≤ RATE · dt = 0.3 × 0.01 = 0.003 m = 3 mm
+> yank time:     −0.78 → −1.20 is 0.42 m;   0.42 / 0.3 = 1.4 s
+>
+> lag without feedforward (target moving at v, rows met):
+>    ė = ẋ_d − ẋ = v − λ e          (the feedback only sees λe)
+>    steady state ė = 0   ⇒   e = v / λ = 0.3 / 20 = 0.015 m = 15 mm
+>
+> feedforward keeps ẋ_d = d/dt x_d:
+>    bar offset:   lz = −dz/2,  rz = +dz/2      ⇒   l̇z = −ḋz/2,   ṙz = +ḋz/2
+>    typewriter:   y(t) = A u(t)                (spline linear in waypoints, D21)
+>                  ẏ = Ȧ u + A u̇               (product rule: spline gives A u̇, we add Ȧ u)
+> ```
+
 4. **They're how we test the edge cases on demand.** Each slider aims at
    one limit (last column of the table). Instead of a separate hard-coded
    "too low" case, one slider sweeps from in reach, through the
@@ -1721,7 +2388,7 @@ velocity fed forward so `ẋ_d` is still the true derivative of `x_d`.
   feedback track it. Only the segments that touch the moved waypoints
   change.
 * **"What if I yank it?"** It still moves at 0.3 m/s: bottom −0.78 to
-  −1.20 takes 1.4 s *(hand calc)*.
+  −1.20 takes 1.4 s *(hand calc, ✏️ D24)*.
 * **"Why 0.3 m/s?"** The normal muscle-up's peak pelvis speed (in the
   press, t ≈ 5.5 s).
 * **"Why a clip, not a filter?"** The IK only needs a continuous target
@@ -1899,7 +2566,7 @@ it's a step in the **grip** target, which is primary and uncapped. Before
 we had the limit, jumping the sliders threw the hands off the bar for a
 moment (`before_no_rate_limit.png`). 0.3 m/s is the muscle-up's own peak pelvis speed (§19.4), so a drag never asks
 for faster target motion than the normal motion, which the IK tracks
-easily. Yanking bottom from −0.78 to −1.2 takes 1.4 s *(hand calc:
+easily. Yanking bottom from −0.78 to −1.2 takes 1.4 s *(hand calc, ✏️ D24:
 0.42/0.3)*.
 
 ### 22.4 RViz configuration and launch
